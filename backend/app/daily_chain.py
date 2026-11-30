@@ -354,6 +354,54 @@ async def _run_compass_stage(
     }
 
 
+async def _run_review_stage(db: AsyncSession, trade_date: date) -> dict[str, Any]:
+    """刷新纸面组合净值并回填复盘表；失败只记录，不阻断已完成的推送。"""
+    started = time.perf_counter()
+    errors: list[str] = []
+
+    try:
+        from app.engine.paper import sync_all_paper_portfolios
+
+        results = await sync_all_paper_portfolios(db)
+        failed = [item for item in results if item.get("status") == "failed"]
+        paper: dict[str, Any] = {
+            "status": "success" if not failed else "partial",
+            "total": len(results),
+            "failed": len(failed),
+            "algos": [item.get("algo") for item in results if item.get("algo")],
+        }
+        if failed:
+            errors.append(f"纸面组合同步失败 {len(failed)} 个")
+    except Exception as exc:  # noqa: BLE001 —— 复盘是附属步骤，失败不阻断主链路
+        await db.rollback()
+        paper = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        errors.append(f"纸面组合同步失败: {paper['error']}")
+
+    try:
+        from app.compass.paper_backfill import backfill_paper_portfolio
+
+        # 只回填到链路目标交易日，避免历史补跑时把未来日期的复盘数据带出来
+        review = await backfill_paper_portfolio(db, end_date=trade_date)
+        await db.commit()
+        if review.get("status") not in {"ok", "insufficient"}:
+            errors.append(f"复盘回填状态异常: {review.get('status')}")
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        review = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        errors.append(f"复盘回填失败: {review['error']}")
+
+    result: dict[str, Any] = {
+        "status": "success" if not errors else "failed",
+        "trade_date": trade_date.isoformat(),
+        "paper": paper,
+        "review": review,
+        "elapsed_ms": _elapsed_ms(started),
+    }
+    if errors:
+        result["error"] = "；".join(errors)
+    return result
+
+
 async def _run_push_stage(
     db: AsyncSession, trade_date: date, card_id: str | None
 ) -> dict[str, Any]:
@@ -550,6 +598,26 @@ async def run_daily_chain(
             summary["stages"]["push"] = await _run_push_stage(
                 db, target, summary["stages"]["compass"].get("card_id")
             )
+            stage = "review"
+            summary["stages"]["review"] = await _run_review_stage(db, target)
+            if summary["stages"]["review"].get("status") == "failed":
+                summary["review_warning"] = summary["stages"]["review"].get("error")
+                logger.warning(
+                    "复盘回填失败（不影响主链路）: %s",
+                    summary["stages"]["review"].get("error"),
+                )
+                try:
+                    await _alert(
+                        db,
+                        target,
+                        ChainStageError(
+                            "review",
+                            summary["stages"]["review"].get("error") or "复盘回填失败",
+                            detail=summary["stages"]["review"],
+                        ),
+                    )
+                except Exception:  # noqa: BLE001 - 告警失败不影响链路
+                    logger.exception("复盘回填告警发送失败")
             summary["status"] = TaskStatus.SUCCESS.value
             logger.info("盘后链路完成 trade_date=%s", target)
     except ChainStageError as exc:

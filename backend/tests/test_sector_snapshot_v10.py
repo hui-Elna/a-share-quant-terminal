@@ -49,6 +49,9 @@ def test_snapshot_update_columns_never_touch_ohlcv() -> None:
         "volume", "amount", "turnover_rate",
     }
     assert not (set(_SNAPSHOT_UPDATE_COLUMNS) & forbidden)
+    # THS 即时源没有涨跌家数：不能覆盖日线源写入的广度数据
+    assert "up_count" not in _SNAPSHOT_UPDATE_COLUMNS
+    assert "down_count" not in _SNAPSHOT_UPDATE_COLUMNS
 
 
 def test_live_fill_respects_allowed_codes(monkeypatch) -> None:

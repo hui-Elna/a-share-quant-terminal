@@ -898,7 +898,7 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 | GET | `/api/v1/compass/review?days=` | 回撤、错误次数、空仓避损、失效记录；样本 <60 日返回 `sample_insufficient=true` |
 | GET | `/api/v1/compass/rules` | 规则、承诺、非目标、判据、规则版本；公开、不依赖行情 |
 | GET | `/api/v1/compass/subscription` | 当前 tier 与 beta 标记 |
-| POST | `/api/v1/compass/admin/generate?trade_date=` | 生成决策卡（`X-Admin-Key`） |
+| POST | `/api/v1/compass/admin/generate?trade_date=&force=` | 生成决策卡（`X-Admin-Key`）；`force=true` 仅用于数据修复，替换同交易日/同规则版本旧卡并在 `supersedes_id` 留痕 |
 | POST | `/api/v1/compass/admin/check/{card_id}` | 执行 T+1 校验（`X-Admin-Key`） |
 | POST | `/api/v1/compass/admin/push/{card_id}` | 企业微信推送（`X-Admin-Key`，幂等） |
 | POST | `/api/v1/compass/admin/backfill-paper` | 聚合 active 纸面组合净值回填 `fact_paper_portfolio` |

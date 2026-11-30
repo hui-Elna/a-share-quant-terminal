@@ -6,6 +6,26 @@
 
 ---
 
+## 0. 板块数据链路与复盘回填修复（2026-11-30）
+
+| 变更 | 范围 |
+|---|---|
+| 同花顺即时资金流失败自动重试 3 次（指数退避），避免单次连接重置让 `sector_snapshot` 永久失败 | `backend/app/ingest/ths_sector.py` |
+| 板块快照 upsert 不再用 NULL 覆盖日线源的 `up_count/down_count`；广度闸门缺少涨跌家数时改用 SCD2 成分股 `pct_chg` 计算 | `backend/app/ingest/sector_snapshot.py`、`backend/app/compass/breadth.py`、`service.py` |
+| 每日链路新增 `review` 阶段：纸面组合净值同步 + 复盘表回填，只回填到链路目标交易日；失败不阻断主链路并告警 | `backend/app/daily_chain.py`、`backend/app/notify/alerts.py` |
+| 新增 `generate_card(force=True)` 管理端修复入口：替换同日/同规则版本旧卡，`supersedes_id` 留痕 | `backend/app/compass/service.py`、`api/v1/compass.py` |
+| 0 预算但有候选时，T+1 校验条改为「预算归零 · 保留观察」，不再误报「候选池为空」 | `backend/app/compass/service.py` |
+
+验证：
+- 今日实盘链路：`sector_daily` 53/53、`sector_snapshot` 53/53（coverage 1.0）、`sector_members` 成功（total 53 / failed 0 / unmatched 20）、`sector_valuation` 53 行；
+  同日旧卡 `387b7ede…` 已由 `force=True` 新卡 `2645471…` 替换，候选恢复为保险/半导体 2 个（防守+温热，执行预算 0，保留观察）。
+- 复盘：`backfill_paper_portfolio(end_date=2026-11-26/27/30)` 的 end 分别为 26/27/30；`fact_paper_portfolio` 最新日期 2026-11-30；`/compass/review` 最后日期 2026-11-30。
+- 连续 3 个交易日链路模拟：11-26、11-27 的 data→compass→push→review 全部 success（历史日数据门禁为验证目的显式旁路），11-30 实盘链路 success；三日 `fact_sector_daily` 各 53 行。
+  已知边界：11-27 历史 `main_net_inflow` 为 0，因为同花顺即时源不能回溯历史；新增重试只保证当日快照，不伪造历史资金流。
+- 测试：后端单元 785 passed / 79 skipped；DB 集成 43 passed；`test_daily_chain.py` 30 passed。
+
+---
+
 ## 0. 仓位罗盘 V10：预算 v2 + 板块拥挤度（2026-11-30）
 
 | 变更 | 范围 |

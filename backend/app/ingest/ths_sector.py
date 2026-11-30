@@ -653,22 +653,35 @@ async def fetch_sector_fundflow() -> tuple[pd.DataFrame, pd.DataFrame]:
 
     frames: dict[str, pd.DataFrame] = {}
     errors: dict[str, str] = {}
+    attempts = 3
     for sector_type in (SECTOR_TYPE_INDUSTRY, SECTOR_TYPE_CONCEPT):
         func, func_name = _fundflow_func(sector_type)
         if func is None:  # 理论上不会发生，防御 akshare 版本删函数
             errors[sector_type] = f"{func_name} 不存在"
             frames[sector_type] = _empty_normalized()
             continue
-        await HISTORY_LIMITER.acquire()  # ≤2 请求/秒
-        try:
-            raw = await asyncio.to_thread(func, symbol="即时")
-            frame = normalize_sector_fundflow(raw, sector_type)
-            if frame.empty:
-                errors[sector_type] = "空表"
-            frames[sector_type] = frame
-        except Exception as exc:  # noqa: BLE001 —— 外部数据源失败不能打断主采集
-            logger.warning("同花顺 %s 资金流获取失败：%s: %s", func_name, type(exc).__name__, exc)
-            errors[sector_type] = f"{type(exc).__name__}: {exc}"
+        last_error = "空表"
+        for attempt in range(1, attempts + 1):
+            await HISTORY_LIMITER.acquire()  # ≤2 请求/秒
+            try:
+                raw = await asyncio.to_thread(func, symbol="即时")
+                frame = normalize_sector_fundflow(raw, sector_type)
+                if not frame.empty:
+                    frames[sector_type] = frame
+                    last_error = ""
+                    break
+                last_error = "空表"
+            except Exception as exc:  # noqa: BLE001 —— 外部数据源失败不能打断主采集
+                last_error = f"{type(exc).__name__}: {exc}"
+                logger.warning(
+                    "同花顺 %s 资金流获取失败（第 %d/%d 次）：%s",
+                    func_name, attempt, attempts, last_error,
+                )
+            if attempt < attempts:
+                # 东财/同花顺偶发连接重置：退避后重试，避免单次抖动让当天快照永久缺失
+                await asyncio.sleep(min(8, 2 ** (attempt - 1)))
+        if last_error:
+            errors[sector_type] = last_error
             frames[sector_type] = _empty_normalized()
 
     industry = frames[SECTOR_TYPE_INDUSTRY]

@@ -35,10 +35,9 @@ TASK = "sector_snapshot"
 DATASET = "sector_snapshot"
 
 #: 已存在行只更新这些快照字段；OHLCV/成交额/换手率永远不在这里。
+#: THS 即时源没有涨跌家数，不能把 up_count/down_count 覆盖成 NULL（会破坏广度闸门）。
 _SNAPSHOT_UPDATE_COLUMNS = (
     "pct_chg",
-    "up_count",
-    "down_count",
     "leading_stock",
     "leading_stock_pct",
     "main_net_inflow",

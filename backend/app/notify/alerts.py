@@ -25,6 +25,7 @@ STAGE_LABELS = {
     "data": "数据采集与入库校验",
     "compass": "仓位罗盘分析",
     "push": "机器人推送",
+    "review": "复盘数据回填",
     "backup": "数据库备份",
 }
 

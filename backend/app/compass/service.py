@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from app.compass.checks import apply_action, evaluate_open_gap
 from app.compass.constants import (
     ALL_SCENARIO_IDS,
     FREE_SCENARIO_IDS,
+    MIN_MEMBERS,
     RULE_VERSION,
     SENTIMENT_MIN_SAMPLES,
     SENTIMENT_WINDOW,
@@ -330,15 +331,36 @@ async def generate_card(
     trade_date: date,
     *,
     rule_version: str = RULE_VERSION,
+    force: bool = False,
 ) -> FactDecisionCard:
+    """生成决策卡。
+
+    ``force=True`` 仅用于数据修复：删除同一交易日/规则版本的旧卡与情景/校验子行，
+    新卡的 ``supersedes_id`` 记录旧卡 ID。常规盘后链路禁止使用。
+    """
     existing = (await db.execute(
         select(FactDecisionCard).where(and_(
             FactDecisionCard.trade_date == trade_date,
             FactDecisionCard.rule_version == rule_version,
         ))
     )).scalar_one_or_none()
+    supersedes_id: str | None = None
     if existing is not None:
-        return existing
+        if not force:
+            return existing
+        supersedes_id = existing.card_id
+        await db.execute(
+            delete(FactScenarioTrigger).where(
+                FactScenarioTrigger.card_id == supersedes_id
+            )
+        )
+        await db.execute(
+            delete(FactDecisionCheck).where(
+                FactDecisionCheck.card_id == supersedes_id
+            )
+        )
+        await db.delete(existing)
+        await db.flush()
 
     regime = (await db.execute(
         select(MarketRegimeDaily).where(MarketRegimeDaily.trade_date == trade_date)
@@ -456,6 +478,16 @@ async def generate_card(
             cand["breadth_below_ma20"] = stats["ratio"]
             cand["breadth_below_count"] = stats["below"]
             cand["breadth_valid_members"] = stats["valid"]
+            # THS 即时快照没有涨跌家数：用 SCD2 成分股 pct_chg 补齐广度闸门，
+            # 避免板块日线 up_count/down_count 为 NULL 时整池被判 BREADTH_FAILED。
+            try:
+                denominator = int(cand.get("up_count") or 0) + int(cand.get("down_count") or 0)
+            except (TypeError, ValueError):
+                denominator = 0
+            if stats.get("quote_valid", 0) >= MIN_MEMBERS and denominator < MIN_MEMBERS:
+                cand["up_count"] = stats.get("up")
+                cand["down_count"] = stats.get("down")
+                cand["breadth_source"] = "members"
 
     correlations: dict[tuple[str, str], float] = {}
     for index, left in enumerate(pool_codes):
@@ -566,6 +598,7 @@ async def generate_card(
         empty_reasons=decision["empty_reasons"],
         derivation=_derivation(decision, regime, temp),
         status="generated",
+        supersedes_id=supersedes_id,
     )
     db.add(card)
     await db.flush()
@@ -628,9 +661,17 @@ async def _card_checks(db: AsyncSession, card_id: str) -> list[dict]:
     } for row in rows]
 
 
-def _check_summary(checks: list[dict], exec_cap: int) -> dict:
+def _check_summary(
+    checks: list[dict], exec_cap: int, candidate_count: int = 0
+) -> dict:
     if not checks:
         if exec_cap == 0:
+            if candidate_count:
+                return {
+                    "status": "IDLE",
+                    "title": "预算归零 · 保留观察",
+                    "text": "候选板块仍保留观察，但执行预算为 0，今日不新开仓、不补仓。",
+                }
             return {"status": "IDLE", "title": "空仓日 · 无买入计划",
                     "text": "不进行开盘校验。候选池为空，今日不新开仓、不补仓。"}
         return {"status": "PENDING", "title": "等待 T+1 09:35 校验",
@@ -742,7 +783,9 @@ async def card_payload(
         "empty_reasons": card.empty_reasons or [],
         "derivation": card.derivation or [],
         "budget_history": await _budget_history(db, card),
-        "check": _check_summary(checks, card.exec_cap),
+        "check": _check_summary(
+            checks, card.exec_cap, len(card.candidates or [])
+        ),
         "scenarios": scenarios,
         "idle_days": await _idle_days(db, card.trade_date, card.rule_version),
         "freshness": freshness,

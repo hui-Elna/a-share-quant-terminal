@@ -62,6 +62,22 @@ def test_suspended_members_are_excluded() -> None:
     assert result["ratio"] == 0.6
 
 
+def test_member_up_down_breadth_fills_missing_sector_counts() -> None:
+    result = compute_breadth_below_ma20([
+        {"close": 10, "ma20": 9, "pct_chg": 1.0, "is_suspended": False},
+        {"close": 10, "ma20": 9, "pct_chg": -1.0, "is_suspended": False},
+        {"close": 10, "ma20": 9, "pct_chg": 2.0, "is_suspended": False},
+        {"close": 10, "ma20": 9, "pct_chg": 0.0, "is_suspended": False},
+        {"close": 10, "ma20": 9, "pct_chg": 3.0, "is_suspended": False},
+        {"close": 10, "ma20": 9, "pct_chg": -2.0, "is_suspended": False},
+    ])
+    assert result["up"] == 3
+    assert result["down"] == 2
+    assert result["flat"] == 1
+    assert result["quote_valid"] == 6
+    assert result["up_ratio"] == 0.6
+
+
 def test_fewer_than_five_valid_members_is_insufficient() -> None:
     result = compute_breadth_below_ma20([
         member(10, 12),

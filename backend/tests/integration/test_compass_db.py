@@ -178,6 +178,27 @@ async def test_generate_card_and_delay_check(db_session) -> None:
     assert replay["idempotent_replay"] is True
 
 
+async def test_force_regenerate_card_supersedes_old(db_session) -> None:
+    await _seed(db_session)
+    old = await generate_card(db_session, TRADE_DATE)
+    old_id = old.card_id
+
+    new = await generate_card(db_session, TRADE_DATE, force=True)
+
+    assert new.card_id != old_id
+    assert new.supersedes_id == old_id
+    deleted = (await db_session.execute(
+        select(FactDecisionCard).where(FactDecisionCard.card_id == old_id)
+    )).scalar_one_or_none()
+    assert deleted is None
+    trigger_count = (await db_session.execute(
+        select(func.count()).select_from(FactScenarioTrigger).where(
+            FactScenarioTrigger.card_id == new.card_id
+        )
+    )).scalar()
+    assert trigger_count == 6
+
+
 async def test_old_rule_card_is_readable_and_new_card_wins(db_session) -> None:
     old = FactDecisionCard(
         card_id="old-rule-card",

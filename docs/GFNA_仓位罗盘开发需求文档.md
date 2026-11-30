@@ -1362,3 +1362,16 @@ npm run dev -- --mode demo --port 5180 --strictPort
 - 演示站三态快照补齐 `budget.breakdown / budget_history`，新增 `compass_crowding.json`。
 - 已知边界：估值由库内财报缓存计算，财报覆盖不足时 PE/PB 会留空而不是补 0；
   历史分位在样本 <60 时显示为空；拥挤度页面不构成买卖建议。
+
+### 16.6 板块数据与复盘回填修复（2026-11-30）
+
+- `sector_snapshot` 对同花顺即时资金流增加 3 次指数退避重试；快照只更新 `pct_chg/leading_stock/main_net_inflow`，
+  不再用 NULL 覆盖日线源的 `up_count/down_count`。
+- 罗盘广度闸门在板块日线缺少涨跌家数时，改用 SCD2 成分股 `pct_chg` 计算，避免单次快照失败导致整池
+  `BREADTH_FAILED`；候选行返回 `breadth_source=members` 以便归因。
+- 每日串行链路新增 `review` 阶段：纸面组合净值同步 + 复盘表回填，回填截止到链路目标交易日；
+  失败不阻断主链路，任务监控记录失败并告警。
+- 管理端 `POST /compass/admin/generate?force=true` 仅用于数据修复：替换同交易日/同规则版本旧卡，
+  新卡 `supersedes_id` 记录旧卡 ID；常规链路禁止使用。
+- 已知边界：同花顺即时源不能回溯历史资金流，历史日期的 `main_net_inflow` 可能为空；
+  该缺口不影响当日链路，也不做伪造回填。

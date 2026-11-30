@@ -109,7 +109,7 @@ def test_compass_failure_blocks_push(monkeypatch) -> None:
     assert alerts and alerts[0][1] == "compass"
 
 
-def test_chain_runs_data_compass_push_in_order(monkeypatch) -> None:
+def test_chain_runs_data_compass_push_review_in_order(monkeypatch) -> None:
     alerts = _patch_runtime(monkeypatch)
     calls: list[str] = []
     pushed_card: list[str | None] = []
@@ -127,16 +127,72 @@ def test_chain_runs_data_compass_push_in_order(monkeypatch) -> None:
         pushed_card.append(card_id)
         return {"status": "success"}
 
+    async def review(db, trade_date):
+        calls.append("review")
+        return {"status": "success", "review": {"status": "ok"}}
+
     monkeypatch.setattr(dc, "_run_data_stage", data)
     monkeypatch.setattr(dc, "_run_compass_stage", compass)
     monkeypatch.setattr(dc, "_run_push_stage", push)
+    monkeypatch.setattr(dc, "_run_review_stage", review)
 
     result = asyncio.run(dc.run_daily_chain(FakeDB(), TRADE_DATE, run_data=True))
 
     assert result["status"] == "success"
-    assert calls == ["data", "compass", "push"]
+    assert calls == ["data", "compass", "push", "review"]
     assert pushed_card == ["card-1"]
+    assert result["stages"]["review"]["status"] == "success"
     assert alerts == []
+
+
+def test_review_failure_does_not_fail_chain(monkeypatch) -> None:
+    alerts = _patch_runtime(monkeypatch)
+
+    async def data(db, trade_date, *, run_data):
+        return {"status": "success"}
+
+    async def compass(db, trade_date):
+        return {"status": "success", "card_id": "card-1", "exec_cap": 30}
+
+    async def push(db, trade_date, card_id):
+        return {"status": "success"}
+
+    async def review(db, trade_date):
+        return {"status": "failed", "error": "paper down"}
+
+    monkeypatch.setattr(dc, "_run_data_stage", data)
+    monkeypatch.setattr(dc, "_run_compass_stage", compass)
+    monkeypatch.setattr(dc, "_run_push_stage", push)
+    monkeypatch.setattr(dc, "_run_review_stage", review)
+
+    result = asyncio.run(dc.run_daily_chain(FakeDB(), TRADE_DATE, run_data=True))
+
+    assert result["status"] == "success"
+    assert result["review_warning"] == "paper down"
+    assert any(item[1] == "review" for item in alerts)
+
+
+def test_review_stage_syncs_paper_and_backfills(monkeypatch) -> None:
+    seen: dict = {}
+
+    async def fake_sync(db):
+        return [{"algo": "a3", "status": "active"}]
+
+    async def fake_backfill(db, **kwargs):
+        seen.update(kwargs)
+        return {"status": "ok", "rows": 10, "portfolios": 2, "end": "2026-11-30"}
+
+    monkeypatch.setattr("app.engine.paper.sync_all_paper_portfolios", fake_sync)
+    monkeypatch.setattr(
+        "app.compass.paper_backfill.backfill_paper_portfolio", fake_backfill
+    )
+
+    result = asyncio.run(dc._run_review_stage(FakeDB(), TRADE_DATE))
+
+    assert result["status"] == "success"
+    assert result["review"]["rows"] == 10
+    assert result["paper"]["total"] == 1
+    assert seen["end_date"] == TRADE_DATE
 
 
 def test_resume_without_data_is_blocked_and_silent(monkeypatch) -> None:

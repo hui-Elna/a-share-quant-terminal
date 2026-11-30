@@ -28,16 +28,32 @@ def _f(value: Any) -> float | None:
 
 
 def compute_breadth_below_ma20(members: list[dict]) -> dict:
-    """纯函数：输入 [{close, ma20, is_suspended}]，输出比例与样本数。"""
+    """纯函数：输入 [{close, ma20, pct_chg, is_suspended}]，输出比例与样本数。
+
+    ``ratio/below/valid`` 是跌破 MA20 口径；``up/down/quote_valid/up_ratio``
+    是成分股涨跌家数口径，用于 THS 快照没有涨跌家数时补齐板块广度。
+    """
     valid: list[tuple[float, float]] = []
+    quotes: list[float] = []
     for member in members:
         if member.get("is_suspended"):
             continue
         close = _f(member.get("close"))
         ma20 = _f(member.get("ma20"))
-        if close is None or ma20 is None or ma20 <= 0:
-            continue
-        valid.append((close, ma20))
+        pct_chg = _f(member.get("pct_chg"))
+        if close is not None and ma20 is not None and ma20 > 0:
+            valid.append((close, ma20))
+        if close is not None and pct_chg is not None:
+            quotes.append(pct_chg)
+
+    up = sum(1 for value in quotes if value > 0)
+    down = sum(1 for value in quotes if value < 0)
+    flat = len(quotes) - up - down
+    denominator = up + down
+    up_ratio = (
+        round(up / denominator, 4)
+        if denominator >= MIN_MEMBERS else None
+    )
 
     if len(valid) < MIN_MEMBERS:
         return {
@@ -45,6 +61,11 @@ def compute_breadth_below_ma20(members: list[dict]) -> dict:
             "ratio": None,
             "below": 0,
             "valid": len(valid),
+            "up": up,
+            "down": down,
+            "flat": flat,
+            "quote_valid": len(quotes),
+            "up_ratio": up_ratio,
         }
 
     below = sum(1 for close, ma20 in valid if close < ma20)
@@ -53,6 +74,11 @@ def compute_breadth_below_ma20(members: list[dict]) -> dict:
         "ratio": round(below / len(valid), 4),
         "below": below,
         "valid": len(valid),
+        "up": up,
+        "down": down,
+        "flat": flat,
+        "quote_valid": len(quotes),
+        "up_ratio": up_ratio,
     }
 
 
@@ -92,6 +118,7 @@ async def load_breadth_below_ma20(
         select(
             FactStockDaily.code,
             FactStockDaily.close,
+            FactStockDaily.pct_chg,
             FactStockDaily.is_suspended,
         ).where(and_(
             FactStockDaily.trade_date == trade_date,
@@ -99,8 +126,12 @@ async def load_breadth_below_ma20(
         ))
     )).all()
     stock_map = {
-        code: {"close": close, "is_suspended": bool(suspended)}
-        for code, close, suspended in stock_rows
+        code: {
+            "close": close,
+            "pct_chg": pct_chg,
+            "is_suspended": bool(suspended),
+        }
+        for code, close, pct_chg, suspended in stock_rows
     }
 
     feature_rows = (await db.execute(
@@ -118,6 +149,7 @@ async def load_breadth_below_ma20(
             stock = stock_map.get(code) or {}
             members.append({
                 "close": stock.get("close"),
+                "pct_chg": stock.get("pct_chg"),
                 "is_suspended": stock.get("is_suspended", False),
                 "ma20": ma20_map.get(code),
             })

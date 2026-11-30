@@ -245,12 +245,19 @@ python scripts/pipeline_cli.py backtest a3 --start 2025-10-21 --end 2026-10-21
 
 1. **data**：跑 `run_daily_pipeline` 后逐项校验 `meta_data_quality` 与当日启用策略的 `stg_run`；
 2. **compass**：ETF 同步（失败不阻断）→ 板块估值/拥挤快照（失败不阻断）→ 生成决策卡 → 校验卡片状态与执行仓位字段；
-3. **push**：选股播报 → 罗盘卡片推送。
+3. **push**：选股播报 → 罗盘卡片推送；
+4. **review**：纸面组合净值同步 → 复盘表回填（只回填到链路目标交易日；失败不阻断主链路，
+   会在任务监控中显示 `review` 阶段失败并发送告警）。
 
 每日流水线在 `sector_scores` 之后执行 `sector_valuation`，把个股 `pe_ttm/pb/dv_ttm`
 按 SCD2 当日有效成分聚合到 `fact_sector_valuation_daily`；该步骤失败不阻断温度、状态、
 日报与罗盘卡片。历史不足时用管理员回填：
 `POST /api/v1/compass/admin/backfill-crowding?start=2025-01-01`。
+
+板块即时快照（`sector_snapshot`）对同花顺即时资金流做 3 次指数退避重试；快照只更新
+`pct_chg/leading_stock/main_net_inflow`，不会覆盖日线源的 `up_count/down_count`。
+罗盘广度闸门在板块日线缺少涨跌家数时，改用 SCD2 成分股 `pct_chg` 计算，避免单次快照失败
+导致整池 `BREADTH_FAILED`。即时源只能取当日，历史资金流不做伪造回填。
 
 服务未在 15:36 运行时，启动补跑完成后自动从失败/缺失环节续跑；巡检每 30 分钟重试。
 每次运行写 `ingest_job(task="daily_chain")`，任务监控页可见阶段状态。任一步失败会发送

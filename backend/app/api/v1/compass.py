@@ -187,14 +187,16 @@ async def admin_generate(
     db: DbDep,
     _admin: AdminDep = None,
     trade_date: Optional[date] = Query(None),
+    force: bool = Query(False, description="数据修复：替换同交易日/同规则版本的旧卡"),
 ) -> dict:
     target = trade_date or await service.latest_trade_date(db)
     if target is None:
         raise InvalidParamError("找不到可生成的交易日")
-    card = await service.generate_card(db, target)
+    card = await service.generate_card(db, target, force=force)
     return {
         "status": "generated",
         "card_id": card.card_id,
+        "supersedes_id": card.supersedes_id,
         "trade_date": card.trade_date.isoformat(),
         "exec_cap": card.exec_cap,
     }

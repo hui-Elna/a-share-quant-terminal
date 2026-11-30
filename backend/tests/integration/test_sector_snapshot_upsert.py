@@ -19,7 +19,8 @@ async def test_snapshot_upsert_preserves_ohlcv(db_session) -> None:
     db_session.add(FactSectorDaily(
         sector_code=CODE, trade_date=D, sector_name="快照测试", sector_type="industry",
         open=10.0, high=11.0, low=9.5, close=10.5, pre_close=10.0,
-        volume=1000, amount=2000.0, turnover_rate=1.2, src="test",
+        volume=1000, amount=2000.0, turnover_rate=1.2,
+        up_count=12, down_count=8, src="test",
     ))
     await db_session.flush()
 
@@ -45,3 +46,5 @@ async def test_snapshot_upsert_preserves_ohlcv(db_session) -> None:
     assert row.main_net_inflow == 123.0
     assert row.leading_stock == "测试股"
     assert row.src == "ths_snapshot"
+    # THS 快照不提供涨跌家数，必须保留日线源的广度数据
+    assert (row.up_count, row.down_count) == (12, 8)
