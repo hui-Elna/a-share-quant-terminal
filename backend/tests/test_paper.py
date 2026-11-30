@@ -21,6 +21,7 @@ from app.engine.paper import (
     _select_incremental,
     _series_metrics,
     _state_valid,
+    _visible_portfolios,
 )
 from app.strategy.backtest import (
     BacktestParams,
@@ -494,6 +495,23 @@ def test_run_paper_job_skips_non_trade_day(monkeypatch, caplog) -> None:
 
     assert called == []
     assert any("非交易日" in record.getMessage() for record in caplog.records)
+
+
+def test_visible_portfolios_excludes_removed_strategies(monkeypatch) -> None:
+    """已下线策略（B1–B5/C4/C5 等）的历史组合不得出现在纸面列表。"""
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(algo_code=code)
+        for code in ("a3", "c1", "b1", "b2", "b3", "b4", "b5", "c4", "c5")
+    ]
+
+    monkeypatch.setattr(paper_module, "PAPER_ENABLED_ALGOS", ())
+    visible = [item.algo_code for item in _visible_portfolios(rows)]
+    assert visible == ["a3", "c1"]
+
+    monkeypatch.setattr(paper_module, "PAPER_ENABLED_ALGOS", ("a3",))
+    assert [item.algo_code for item in _visible_portfolios(rows)] == ["a3"]
 
 
 def test_enabled_algos_env_override_and_fallback(monkeypatch) -> None:

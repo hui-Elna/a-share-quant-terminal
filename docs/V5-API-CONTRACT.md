@@ -781,7 +781,7 @@ GET `/api/v1/paper/portfolios`：
 
 ```json
 { "items": [ {
-  "portfolio_id": "…", "algo_code": "b3", "name": "均线回踩",
+  "portfolio_id": "…", "algo_code": "c1", "name": "海龟突破",
   "status": "active", "start_date": "2026-09-10", "tracking_days": 27,
   "latest_trade_date": "2026-10-26", "rebalance_days": 20, "max_positions": 20,
   "initial_capital": 1000000.0,
@@ -793,11 +793,12 @@ GET `/api/v1/paper/portfolios`：
                    "excess_return_diff": 0.0, "max_drawdown_diff": 0.0, "as_of": "2026-10-26" },
   "freshness": { "latest_trade_date": "2026-10-26", "market_trade_date": "2026-10-26",
                  "lag_days": 0, "stale": false, "updated_at": "…", "ready": true }
-} ], "total": 7 }
+} ], "total": 6 }
 ```
 
 - `status`：`pending`（启用但尚未创建组合，此时 `portfolio_id=null`）/ `waiting`（建仓日尚无下一交易日）/
-  `active` / `failed`。列表包含全部 `PAPER_ENABLED_ALGOS`（默认全部策略），未初始化的按 `pending` 占位。
+  `active` / `failed`。列表包含全部 `PAPER_ENABLED_ALGOS`（默认全部启用策略），未初始化的按 `pending` 占位；
+  已下线策略（A1/A2/B1–B5/C4/C5）的历史组合会被过滤，不再显示。
 - 收益/回撤/差值均为小数比率；`tracking_days` 为 `paper_nav` 实际行数。
 - `freshness`：`latest_trade_date` 为最新净值日，`market_trade_date` 为行情最新交易日，
   `stale = latest_trade_date < market_trade_date`，`lag_days` 为自然日差；`ready=false` 表示尚无净值。
@@ -808,7 +809,7 @@ GET `/api/v1/paper/portfolios`：
 GET `/api/v1/paper/portfolio/{algo_code}?days=250`：
 
 ```json
-{ "portfolio_id": "…", "algo_code": "b3", "name": "均线回踩", "status": "active",
+{ "portfolio_id": "…", "algo_code": "c1", "name": "海龟突破", "status": "active",
   "start_date": "2026-09-10", "tracking_days": 27,
   "params": { "rebalance_days": 20, "max_positions": 20, "initial_capital": 1000000.0,
               "strategy": { "…": "建仓时固化的策略参数快照" } },
@@ -838,7 +839,7 @@ GET `/api/v1/paper/portfolio/{algo_code}?days=250`：
 POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）立即返回：
 
 ```json
-{ "status": "accepted", "algo": "b3", "mode": "background",
+{ "status": "accepted", "algo": "c1", "mode": "background",
   "hint": "轮询 GET /api/v1/paper/portfolio/{algo_code} 查看结果" }
 ```
 

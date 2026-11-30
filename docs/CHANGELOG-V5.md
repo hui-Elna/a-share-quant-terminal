@@ -91,6 +91,16 @@
 
 ---
 
+## 0. 纸面追踪清理：过滤已下线策略历史组合（2026-11-30）
+
+| 变更 | 文件 |
+|---|---|
+| 纸面组合列表只返回当前 `PAPER_ENABLED_ALGOS`（默认 `SPECS`），已下线策略的历史组合不再显示 | `backend/app/engine/paper.py` |
+| 删除本地库中 B1–B5 的 5 个 `paper_portfolio` 与 164 行 `paper_nav`；A1/A2/C4/C5 无残留 | 运行库数据 |
+| 新增过滤逻辑单测，更新契约示例（B3 → C1） | `backend/tests/test_paper.py`、`docs/V5-API-CONTRACT.md` |
+
+---
+
 ## 0. 策略精简：C4/C5 永久移除（2026-11-22）
 
 | 变更 | 文件 |

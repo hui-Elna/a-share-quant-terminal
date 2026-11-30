@@ -55,6 +55,16 @@ def is_enabled(algo_code: str) -> bool:
     return algo_code in enabled_algos()
 
 
+def _visible_portfolios(portfolios: list[PaperPortfolio]) -> list[PaperPortfolio]:
+    """只保留当前启用策略的纸面组合。
+
+    历史库里可能残留已下线策略（A1/A2/B1–B5/C4/C5）的 ``paper_portfolio`` 行；
+    它们不再同步、也无法查看明细，必须从列表中过滤，避免前端出现无法打开的卡片。
+    """
+    allowed = set(enabled_algos())
+    return [portfolio for portfolio in portfolios if portfolio.algo_code in allowed]
+
+
 async def _first_live_run_date(db: AsyncSession, algo_code: str) -> date | None:
     """策略首个成功实盘 run 的交易日（不含回测 run）。"""
     return (await db.execute(
@@ -638,7 +648,9 @@ def _summary(nav: float | None, benchmark: float | None, max_drawdown: float | N
 
 
 async def list_paper_portfolios(db: AsyncSession) -> list[dict]:
-    portfolios = (await db.execute(select(PaperPortfolio))).scalars().all()
+    portfolios = _visible_portfolios(
+        list((await db.execute(select(PaperPortfolio))).scalars().all())
+    )
     try:
         market = await stg_runner.latest_trade_date(db)
     except DataUnavailableError:
@@ -772,7 +784,7 @@ async def get_paper_detail(db: AsyncSession, algo_code: str, days: int = 250) ->
 
 
 __all__ = [
-    "CALIBER", "enabled_algos", "is_enabled", "sync_paper_portfolio",
-    "sync_all_paper_portfolios", "sync_paper_background",
+    "CALIBER", "enabled_algos", "is_enabled", "_visible_portfolios",
+    "sync_paper_portfolio", "sync_all_paper_portfolios", "sync_paper_background",
     "list_paper_portfolios", "get_paper_detail",
 ]
