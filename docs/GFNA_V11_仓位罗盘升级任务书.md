@@ -944,7 +944,8 @@ waterfallWidth(delta: number | null, ceiling: number): number
 | 2026-11-30 | 前端与演示 | 完成 | `npm run build`、`npm run test:compass`、`npm run build:demo` 通过；浏览器验证进攻 75%、震荡 35%、防守空仓、拥挤度表格 PASS | 无控制台错误 |
 | 2026-11-30 | 文档 | 完成 | README、DRD、API 契约、wiki、CHANGELOG、站点文案已同步 | `check_doc_routes.py` → 80/80 |
 | 2026-11-30 | 全量回归 | 完成（附环境说明） | `pytest tests -q` → 781 passed / 77 skipped；`GFNA_TEST_DB=1 pytest tests -q` → 843 passed / 12 failed / 4 skipped；`tests/test_migrate_db.py` 无测试库环境 → 6 passed | 12 failed 均为环境依赖：11 个 `test_api_v5`/`test_sector_score_sparkline` 需要演示数据克隆；1 个 `test_migrate_db` 因 `GFNA_TEST_DB=1` 改库名 |
-|  | 双远端推送 | 未开始 | — | 待提交前执行 |
+| 2026-11-30 | 双远端推送 | 完成 | `git push origin main` → `ed2edff..7e06457`；`git push org main` → `34f19a9..7e06457` | 3 个提交：`6b95ade` 预算 v2、`1fc9e44` 估值与拥挤度、`7e06457` 前端与文档 |
 
-> A20 性能：单日估值路径在小数据集成测试中 <1 秒；列表接口为单表约 90 行查询。生产规模
-> （90–110 板块 × 20 成员 × 250 日）压测需在真实库执行，本次未做全量压测。
+> A20 性能：合成基准 90 板块 × 20 成分 × 250 交易日（450,000 条个股日线）：
+> 单日估值 0.557s（目标 <10s）；拥挤度列表 0.020s（目标 <500ms）；
+> 250 日回填 67.5s（目标 <30min），failed=0。

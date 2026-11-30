@@ -24,6 +24,8 @@
 `pytest tests -q` 无测试库环境 → 781 passed / 77 skipped；前端 `npm run build`、
 `npm run test:compass`、`npm run build:demo` 通过；演示站浏览器验证进攻 75%、震荡 35%、
 防守空仓、预算传导链、预算瀑布与拥挤度 Tab 正常。
+合成基准（90 板块 × 20 成分 × 250 交易日，450,000 条个股日线）：单日估值 0.557s、
+拥挤度列表 0.020s、250 日回填 67.5s，failed=0。
 
 ---
 
