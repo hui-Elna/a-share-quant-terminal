@@ -32,7 +32,8 @@ DEFAULT_DAILY_STEPS = (
     # 回滚开关：SECTOR_MEMBERS_WEEKLY=0 时恢复旧行为，把成分放回每日链路。
     *(() if config.SECTOR_MEMBERS_WEEKLY else ("sector_members",)),
     "snapshot", "moneyflow", "sector_agg", "margin",
-    "valuation", "features", "scores", "sector_scores", "macro_rates",
+    "valuation", "features", "scores", "sector_scores", "sector_valuation",
+    "macro_rates",
     "market_factors", "temperature", "regime", "report", "algos", "signal_perf",
 )
 
@@ -64,6 +65,7 @@ TASK_DATASET = {
     "sector_fallback": "sector_daily",
     "moneyflow": "moneyflow",
     "valuation": "valuation",
+    "sector_valuation": "sector_valuation",
     "sector_agg": "sector_metrics",
     "margin": "margin",
     "features": "stock_features",
@@ -430,6 +432,15 @@ async def _dispatch(
         if start is not None:
             return await backfill_valuation(code_list, start, end or resolved)
         return await collect_latest_valuation(resolved, db=db, force=force)
+
+    if task == "sector_valuation":
+        # 板块估值/拥挤度：个股 PE/PB/股息率按 SCD2 成分聚合（零网络）
+        from app.compass.sector_valuation import (
+            backfill_sector_valuation, compute_sector_valuation,
+        )
+        if start is not None:
+            return await backfill_sector_valuation(start, end or resolved, db)
+        return await compute_sector_valuation(resolved, db)
 
     if task == "moneyflow":
         if start is not None:

@@ -14,8 +14,8 @@ from app.db.models.compass import (
 )
 from app.db.models.fact import (
     DailyReport, FactFeatureDaily, FactMarketDaily, FactMoneyflow, FactSectorDaily,
-    FactStockDaily, FactStockScoreDaily, MacroRate, MarginTrading, MarketIndex,
-    MarketRegimeDaily, MarketTemperatureDaily, SectorScore,
+    FactSectorValuationDaily, FactStockDaily, FactStockScoreDaily, MacroRate,
+    MarginTrading, MarketIndex, MarketRegimeDaily, MarketTemperatureDaily, SectorScore,
 )
 from app.db.models.meta import (
     AlgoMeta, IngestJob, MetaDataQuality, ProviderHealth, TradeCalendar,
@@ -33,7 +33,8 @@ __all__ = [
     # 维度
     "DimStock", "DimSectorMember", "DimStockFinancial", "DimStockDividend",
     # 事实
-    "FactStockDaily", "FactSectorDaily", "FactFeatureDaily", "FactStockScoreDaily",
+    "FactStockDaily", "FactSectorDaily", "FactSectorValuationDaily",
+    "FactFeatureDaily", "FactStockScoreDaily",
     "FactMoneyflow", "MarketIndex", "MarginTrading", "SectorScore",
     "MarketTemperatureDaily", "MacroRate", "FactMarketDaily", "MarketRegimeDaily",
     "DailyReport",

@@ -138,6 +138,63 @@ class FactSectorDaily(Base):
     )
 
 
+class FactSectorValuationDaily(Base):
+    """板块估值与拥挤度日快照（V11）。
+
+    由 ``fact_stock_daily`` 的 pe_ttm / pb / dv_ttm 按 SCD2 当日有效成分聚合；
+    缺失值一律 NULL，不补 0。分位窗口为 250 个交易日。
+    """
+
+    __tablename__ = "fact_sector_valuation_daily"
+    __table_args__ = (
+        PrimaryKeyConstraint(
+            "trade_date", "sector_code", name="pk_fact_sector_valuation_daily"
+        ),
+        Index("ix_fact_sector_valuation_trade", "trade_date"),
+    )
+
+    trade_date: Mapped[date] = mapped_column(Date)
+    sector_code: Mapped[str] = mapped_column(String(24))
+    sector_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    sector_type: Mapped[str] = mapped_column(String(16), default="industry")
+
+    member_count: Mapped[int] = mapped_column(Integer, default=0)
+    valid_pe_count: Mapped[int] = mapped_column(Integer, default=0)
+    valid_pb_count: Mapped[int] = mapped_column(Integer, default=0)
+    pe_not_null_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    pe_median: Mapped[float | None] = mapped_column(Numeric(16, 4))
+    pe_p25: Mapped[float | None] = mapped_column(Numeric(16, 4))
+    pe_p75: Mapped[float | None] = mapped_column(Numeric(16, 4))
+    pb_median: Mapped[float | None] = mapped_column(Numeric(16, 4))
+    pb_p25: Mapped[float | None] = mapped_column(Numeric(16, 4))
+    pb_p75: Mapped[float | None] = mapped_column(Numeric(16, 4))
+    dv_median: Mapped[float | None] = mapped_column(Numeric(10, 4))
+    loss_ratio: Mapped[float | None] = mapped_column(Numeric(6, 4))
+
+    pe_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    pb_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    dv_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    pe_cross_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    pb_cross_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+
+    amount_share: Mapped[float | None] = mapped_column(Numeric(8, 6))
+    amount_share_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    turnover_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    ret20: Mapped[float | None] = mapped_column(Numeric(10, 4))
+    ret20_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    sentiment_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+
+    crowding_score: Mapped[int | None] = mapped_column(SmallInteger)
+    crowding_level: Mapped[str] = mapped_column(String(16), default="样本不足")
+    main_net_inflow: Mapped[float | None] = mapped_column(Numeric(24, 2))
+    main_net_inflow_5d: Mapped[float | None] = mapped_column(Numeric(24, 2))
+
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class FactFeatureDaily(Base):
     """预计算技术指标（方案 C1）。
 

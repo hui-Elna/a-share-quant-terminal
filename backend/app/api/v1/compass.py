@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AdminDep
+from app.compass import crowding as crowding_service
 from app.compass import service
 from app.compass.push import send_card_push
 from app.compass.constants import ALL_SCENARIO_IDS
@@ -66,6 +67,45 @@ async def today(
     trade_date: Optional[date] = Query(None, description="交易日，默认最新"),
 ) -> dict:
     return await service.get_card(db, trade_date=trade_date, tier=tier)
+
+
+@router.get("/crowding")
+async def crowding_list(
+    db: DbDep,
+    trade_date: Optional[date] = Query(None, description="交易日，默认最新估值日"),
+    sector_type: str = Query("all", pattern="^(all|industry|concept)$"),
+    sort: str = Query(
+        "crowding",
+        pattern="^(crowding|pe|pb|dv|amount_share|ret20|sentiment|inflow)$",
+    ),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    search: Optional[str] = Query(None, max_length=32),
+) -> dict:
+    """板块拥挤度列表：覆盖目标池全部已采集板块，不依赖决策卡。"""
+    return await crowding_service.list_crowding(
+        db,
+        trade_date=trade_date,
+        sector_type=sector_type,
+        sort=sort,
+        order=order,
+        limit=limit,
+        offset=offset,
+        search=search,
+    )
+
+
+@router.get("/crowding/{sector_code}")
+async def crowding_detail(
+    sector_code: str,
+    db: DbDep,
+    trade_date: Optional[date] = Query(None),
+) -> dict:
+    """单板块估值/拥挤度详情与最近 250 个交易日历史。"""
+    return await crowding_service.crowding_detail(
+        db, sector_code, trade_date=trade_date
+    )
 
 
 @router.get("/cards")
@@ -184,6 +224,31 @@ async def admin_etf_coverage(
     from app.compass.etf_sync import coverage_report
 
     return await coverage_report(db, trade_date)
+
+
+@router.post("/admin/backfill-crowding")
+async def admin_backfill_crowding(
+    db: DbDep,
+    _admin: AdminDep = None,
+    start: date = Query(..., description="起始交易日"),
+    end: Optional[date] = Query(None, description="结束交易日，默认 start"),
+    force: bool = Query(False),
+) -> dict:
+    """回填板块估值/拥挤度快照；复用 run_task 写新鲜度与日志。"""
+    from app.pipeline import run_task
+
+    target_end = end or start
+    result = await run_task(
+        "sector_valuation", start=start, end=target_end, force=force, db=db,
+    )
+    return {
+        "status": result.get("status"),
+        "start": start.isoformat(),
+        "end": target_end.isoformat(),
+        "rows": result.get("rows", 0),
+        "elapsed_ms": result.get("elapsed_ms"),
+        "detail": result.get("detail"),
+    }
 
 
 @router.post("/admin/backfill-paper")
