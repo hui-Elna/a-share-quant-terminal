@@ -31,7 +31,14 @@ def build_message(payload: dict, tier: str = "pro") -> dict:
 
     lines = [f"## 仓位罗盘 · {date_text}", ""]
     if cap:
-        lines.append(f"**结论**：{regime} · 执行仓位上限 **{cap}%**")
+        delta_text = ""
+        try:
+            delta_value = int(budget.get("delta")) if budget.get("delta") is not None else 0
+        except (TypeError, ValueError):
+            delta_value = 0
+        if delta_value:
+            delta_text = f"（较上一张 {delta_value:+d}%）"
+        lines.append(f"**结论**：{regime} · 执行仓位上限 **{cap}%**{delta_text}")
     else:
         lines.append(f"**结论**：{regime} · **空仓**")
         reasons = payload.get("empty_reasons") or []
@@ -49,6 +56,18 @@ def build_message(payload: dict, tier: str = "pro") -> dict:
             etf = item.get("etf_code")
             etf_text = f" · {etf}" if etf and tier == "pro" else ""
             lines.append(f"- {name}{etf_text}{pct_text}")
+
+    adjustments = [
+        step for step in (budget.get("breakdown") or [])
+        if isinstance(step, dict) and step.get("kind") == "adjust"
+        and step.get("delta") not in (None, 0)
+    ]
+    if adjustments:
+        lines.append("")
+        lines.append("**预算调整**：" + "；".join(
+            f"{step.get('key')} {int(step.get('delta')):+d}%"
+            for step in adjustments[:3]
+        ))
 
     if check.get("status") in {"WARN", "DELAYED", "SUSPENDED"}:
         lines.append("")

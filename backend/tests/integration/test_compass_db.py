@@ -11,11 +11,14 @@ import pytest
 from sqlalchemy import func, select
 
 from app.compass.paper_backfill import backfill_paper_portfolio
-from app.compass.service import apply_check_action, generate_card, run_open_checks
+from app.compass.service import (
+    apply_check_action, card_payload, generate_card, get_card, run_open_checks,
+)
 from app.db.models import (
-    DimEtfSectorMap, DimSectorMember, FactEtfDaily, FactFeatureDaily,
-    FactPaperPortfolio, FactScenarioTrigger, FactSectorDaily, FactStockDaily,
-    MarketRegimeDaily, MarketTemperatureDaily, PaperNav, PaperPortfolio, SectorScore,
+    DimEtfSectorMap, DimSectorMember, FactDecisionCard, FactEtfDaily,
+    FactFeatureDaily, FactPaperPortfolio, FactScenarioTrigger, FactSectorDaily,
+    FactStockDaily, MarketRegimeDaily, MarketTemperatureDaily, PaperNav,
+    PaperPortfolio, SectorScore,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -122,9 +125,23 @@ async def test_generate_card_and_delay_check(db_session) -> None:
 
     card = await generate_card(db_session, TRADE_DATE)
 
-    assert card.exec_cap == 40
+    # 1 个候选 → 结构预算 20%；80% 成分跌破 MA20 → 广度 -5%；最终 15%
+    assert card.exec_cap == 15
     assert card.market_cap == 40
-    assert card.per_sector_cap == 15
+    assert card.per_sector_cap == 5
+    assert any(
+        step.get("key") == "广度修正" and step.get("delta") == -5
+        for step in (card.derivation or [])
+    )
+    payload = await card_payload(db_session, card)
+    assert payload["rule_version"] == "compass-2.0.0"
+    assert payload["budget"]["exec_cap"] == 15
+    assert payload["budget"]["prev_exec_cap"] is None
+    assert payload["budget"]["delta"] is None
+    assert any(
+        step["key"] == "广度修正" for step in payload["budget"]["breakdown"]
+    )
+    assert payload["budget_history"][-1]["exec_cap"] == 15
     assert len(card.candidates) == 1
     candidate = card.candidates[0]
     assert candidate["sector_code"] == SECTOR
@@ -159,6 +176,37 @@ async def test_generate_card_and_delay_check(db_session) -> None:
         db_session, checks[0]["check_id"], "DELAY", idempotency_key="test-delay",
     )
     assert replay["idempotent_replay"] is True
+
+
+async def test_old_rule_card_is_readable_and_new_card_wins(db_session) -> None:
+    old = FactDecisionCard(
+        card_id="old-rule-card",
+        trade_date=TRADE_DATE,
+        rule_version="compass-1.0.0",
+        regime_state="repair_up",
+        regime_tier="range",
+        temp_score=56,
+        market_cap=40,
+        exec_cap=40,
+        per_sector_cap=15,
+        candidates=[],
+        rejected=[],
+        empty_reasons=[],
+        derivation=[],
+        status="generated",
+    )
+    db_session.add(old)
+    await db_session.flush()
+
+    old_payload = await card_payload(db_session, old)
+    assert old_payload["rule_version"] == "compass-1.0.0"
+    assert old_payload["budget"]["breakdown"] == []
+
+    await _seed(db_session)
+    new = await generate_card(db_session, TRADE_DATE)
+    current = await get_card(db_session, trade_date=TRADE_DATE)
+    assert current["card_id"] == new.card_id
+    assert current["rule_version"] == "compass-2.0.0"
 
 
 async def test_backfill_paper_portfolio_from_paper_nav(db_session) -> None:

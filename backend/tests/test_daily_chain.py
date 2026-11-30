@@ -210,6 +210,7 @@ class _Card:
         self.exec_cap = kwargs.get("exec_cap", 30)
         self.candidates = kwargs.get("candidates", [])
         self.card_id = "card-1"
+        self.rule_version = kwargs.get("rule_version", dc.RULE_VERSION)
 
 
 @pytest.mark.parametrize(
@@ -220,6 +221,7 @@ class _Card:
         (_Card(status="draft"), False),
         (_Card(exec_cap=None), False),
         (_Card(candidates=None), False),
+        (_Card(rule_version="compass-1.0.0"), False),
         (_Card(), True),
         (_Card(exec_cap=0), True),
     ],

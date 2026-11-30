@@ -1,7 +1,7 @@
 """仓位罗盘口径常量（集中管理，变更必须升级 RULE_VERSION）。"""
 from __future__ import annotations
 
-RULE_VERSION = "compass-1.0.0"
+RULE_VERSION = "compass-2.0.0"
 
 # 五态 → 三档预算。bottoming 归入防守是保守选择，见 DRD 4.2.1。
 REGIME_TIER: dict[str, str] = {
@@ -52,6 +52,36 @@ SENTIMENT_WINDOW = 250
 SENTIMENT_MIN_SAMPLES = 60
 CROWDING_HOT = 90
 CROWDING_WARM = 80
+
+# 预算 v2：档位上限不变，执行预算在档位内按候选结构、温度、拥挤、广度、把握度调节
+STRUCTURE_FACTOR: dict[int, float] = {
+    0: 0.0,
+    1: 0.5,
+    2: 0.75,
+    3: 1.0,
+}
+
+TEMP_HOT = 80
+TEMP_WARM = 70
+TEMP_COLD = 20
+TEMP_HOT_ADJ = -10
+TEMP_WARM_ADJ = -5
+TEMP_COLD_ADJ = -5
+
+# 与情景卡 SC-03 共用同一组分位阈值，避免两套口径
+CROWD_HOT = CROWDING_HOT
+CROWD_WARM = CROWDING_WARM
+CROWD_HOT_FLOW_ADJ = -10
+CROWD_WARM_FLOW_ADJ = -5
+CROWD_HOT_ADJ = -5
+
+BREADTH_BREAK = 0.60
+BREADTH_ADJ = -5
+
+CONFIDENCE_LOW = 45
+CONFIDENCE_ADJ = -5
+
+DAILY_CHANGE_CAP = 15
 
 # T+1 校验
 OPEN_GAP_THRESHOLD = 2.0

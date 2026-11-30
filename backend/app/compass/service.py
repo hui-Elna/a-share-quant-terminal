@@ -279,23 +279,50 @@ async def _etf_snapshot(
     return mapping, daily_map
 
 
-def _derivation(decision: dict, regime_label: str, temp: float | None) -> list[dict]:
-    output_count = len(decision["output"])
-    return [
-        {"step": 1, "key": "市场温度", "value": f"{temp:.0f} / 100" if temp is not None else "—",
-         "note": f"{_band(temp)}区间，作为背景指标"},
-        {"step": 2, "key": "市场状态", "value": regime_label,
-         "note": f"读取状态机输出 {decision['regime_state']}，叠加 3 日迟滞"},
-        {"step": 3, "key": "初筛池", "value": f"{decision['initial_pool_size']} 个",
-         "note": f"通过五道门槛 {decision['qualified_count']} 个"},
-        {"step": 4, "key": "单板块上限",
-         "value": f"min(20%, {decision['market_cap']}% × 40%) = {decision['per_sector_cap']}%",
-         "note": "按 5% 步长向下取整"},
-        {"step": 5, "key": "执行结论",
-         "value": f"预算 {decision['exec_cap']}%，候选 {output_count} 个" if output_count else "空仓",
-         "note": "空仓是主动输出，不是数据故障" if not output_count else "开盘后由用户自行分配",
-         },
+def _step_value(step: dict) -> str:
+    if step.get("kind") in {"base", "result"}:
+        return f"{step.get('pct')}%"
+    delta = step.get("delta")
+    if delta is None:
+        return "—"
+    return f"{delta:+d}%" if delta else "0%"
+
+
+def _derivation(
+    decision: dict, regime: MarketRegimeDaily, temp: float | None
+) -> list[dict]:
+    """推导链 = 三条上下文 + 预算步骤；旧卡片没有 kind，前端只展示原样文本。"""
+    confidence = regime.confidence_score
+    steps: list[dict] = [
+        {
+            "step": 1, "key": "市场状态", "kind": "context",
+            "value": f"{regime.regime_label or regime.regime_code}（{regime.regime_code}）",
+            "pct": None, "delta": None,
+            "note": f"把握度 {confidence}" if confidence is not None else "把握度缺失",
+        },
+        {
+            "step": 2, "key": "市场温度", "kind": "context",
+            "value": f"{temp:.0f} / 100" if temp is not None else "—",
+            "pct": None, "delta": None, "note": f"{_band(temp)}区间",
+        },
+        {
+            "step": 3, "key": "初筛池", "kind": "context",
+            "value": f"{decision['initial_pool_size']} 个",
+            "pct": None, "delta": None,
+            "note": f"通过五道门槛 {decision['qualified_count']} 个",
+        },
     ]
+    for index, step in enumerate(decision["budget"]["steps"], start=len(steps) + 1):
+        steps.append({
+            "step": index,
+            "key": step["key"],
+            "kind": step["kind"],
+            "value": _step_value(step),
+            "pct": step.get("pct"),
+            "delta": step.get("delta"),
+            "note": step["note"],
+        })
+    return steps
 
 
 async def generate_card(
@@ -330,6 +357,18 @@ async def generate_card(
             f"{trade_date} 的市场温度缺失",
             next_action="先运行市场温度任务（temperature）",
         )
+
+    prev_card = (await db.execute(
+        select(FactDecisionCard)
+        .where(and_(
+            FactDecisionCard.trade_date < trade_date,
+            FactDecisionCard.rule_version == rule_version,
+        ))
+        .order_by(FactDecisionCard.trade_date.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    prev_exec_cap = int(prev_card.exec_cap) if prev_card is not None else None
+    prev_tier = prev_card.regime_tier if prev_card is not None else None
 
     scores = (await db.execute(
         select(SectorScore).where(SectorScore.trade_date == trade_date)
@@ -459,6 +498,9 @@ async def generate_card(
             correlations=correlations,
             prev_rank_pool=prev_codes,
             rule_version=rule_version,
+            confidence_score=regime.confidence_score,
+            prev_exec_cap=prev_exec_cap,
+            prev_tier=prev_tier,
         )
     except ValueError as exc:
         raise QualityBlockedError(
@@ -522,7 +564,7 @@ async def generate_card(
         ],
         rejected=decision["rejected"],
         empty_reasons=decision["empty_reasons"],
-        derivation=_derivation(decision, regime.regime_label, temp),
+        derivation=_derivation(decision, regime, temp),
         status="generated",
     )
     db.add(card)
@@ -610,10 +652,13 @@ def _check_summary(checks: list[dict], exec_cap: int) -> dict:
             "text": "候选 ETF 开盘偏离均在 2% 以内。", "items": checks}
 
 
-async def _idle_days(db: AsyncSession, trade_date: date) -> int:
+async def _idle_days(db: AsyncSession, trade_date: date, rule_version: str) -> int:
     rows = (await db.execute(
         select(FactDecisionCard.exec_cap)
-        .where(FactDecisionCard.trade_date <= trade_date)
+        .where(and_(
+            FactDecisionCard.trade_date <= trade_date,
+            FactDecisionCard.rule_version == rule_version,
+        ))
         .order_by(FactDecisionCard.trade_date.desc())
         .limit(30)
     )).scalars().all()
@@ -626,12 +671,50 @@ async def _idle_days(db: AsyncSession, trade_date: date) -> int:
     return count
 
 
+async def _budget_history(db: AsyncSession, card: FactDecisionCard) -> list[dict]:
+    rows = (await db.execute(
+        select(
+            FactDecisionCard.trade_date,
+            FactDecisionCard.exec_cap,
+            FactDecisionCard.regime_tier,
+        )
+        .where(and_(
+            FactDecisionCard.rule_version == card.rule_version,
+            FactDecisionCard.trade_date <= card.trade_date,
+        ))
+        .order_by(FactDecisionCard.trade_date.desc())
+        .limit(30)
+    )).all()
+    return [
+        {
+            "trade_date": row[0].isoformat(),
+            "exec_cap": int(row[1]),
+            "regime_tier": row[2],
+        }
+        for row in reversed(rows)
+    ]
+
+
 async def card_payload(
     db: AsyncSession, card: FactDecisionCard, *, tier: str = "pro"
 ) -> dict:
     checks = await _card_checks(db, card.card_id)
     scenarios = await _card_scenarios(db, card.card_id)
     freshness = await get_freshness_items(db, COMPASS_DATASETS)
+    prev_card = (await db.execute(
+        select(FactDecisionCard.exec_cap)
+        .where(and_(
+            FactDecisionCard.trade_date < card.trade_date,
+            FactDecisionCard.rule_version == card.rule_version,
+        ))
+        .order_by(FactDecisionCard.trade_date.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    prev_exec_cap = int(prev_card) if prev_card is not None else None
+    breakdown = [
+        step for step in (card.derivation or [])
+        if isinstance(step, dict) and step.get("kind") in {"base", "adjust", "result"}
+    ]
     payload = {
         "card_id": card.card_id,
         "trade_date": card.trade_date.isoformat(),
@@ -647,14 +730,21 @@ async def card_payload(
             "market_cap": card.market_cap,
             "exec_cap": card.exec_cap,
             "per_sector_cap": card.per_sector_cap,
+            "prev_exec_cap": prev_exec_cap,
+            "delta": (
+                int(card.exec_cap) - prev_exec_cap
+                if prev_exec_cap is not None else None
+            ),
+            "breakdown": breakdown,
         },
         "candidates": card.candidates or [],
         "rejected": card.rejected or [],
         "empty_reasons": card.empty_reasons or [],
         "derivation": card.derivation or [],
+        "budget_history": await _budget_history(db, card),
         "check": _check_summary(checks, card.exec_cap),
         "scenarios": scenarios,
-        "idle_days": await _idle_days(db, card.trade_date),
+        "idle_days": await _idle_days(db, card.trade_date, card.rule_version),
         "freshness": freshness,
     }
     return redact_card(payload, tier)
@@ -725,7 +815,10 @@ async def get_scenarios(
     card = (await db.execute(
         select(FactDecisionCard)
         .where(FactDecisionCard.trade_date <= (target or date.today()))
-        .order_by(FactDecisionCard.trade_date.desc())
+        .order_by(
+            FactDecisionCard.trade_date.desc(),
+            FactDecisionCard.generated_at.desc(),
+        )
         .limit(1)
     )).scalar_one_or_none()
     if card is None:
@@ -931,6 +1024,7 @@ async def review_payload(db: AsyncSession, *, days: int = 252) -> dict:
             FactDecisionCard.trade_date >= rows[0].trade_date,
             FactDecisionCard.trade_date <= rows[-1].trade_date,
             FactDecisionCard.exec_cap == 0,
+            FactDecisionCard.rule_version == RULE_VERSION,
         ))
     )).scalars().all())
     empty_flags = [row.trade_date in empty_dates for row in rows]

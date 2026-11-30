@@ -32,9 +32,10 @@ from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.compass.constants import RULE_VERSION
 from app.core import config
 from app.core.logging import bind_run, get_logger
 from app.core.status import QualityStatus, TaskStatus
@@ -174,7 +175,10 @@ async def find_card(
     return (
         await db.execute(
             select(FactDecisionCard)
-            .where(FactDecisionCard.trade_date == trade_date)
+            .where(and_(
+                FactDecisionCard.trade_date == trade_date,
+                FactDecisionCard.rule_version == RULE_VERSION,
+            ))
             .order_by(FactDecisionCard.generated_at.desc())
             .limit(1)
         )
@@ -189,6 +193,8 @@ def validate_card(card: FactDecisionCard | None, trade_date: date) -> dict[str, 
         return {"ok": False, "reason": "卡片交易日不匹配"}
     if str(card.status) not in _CARD_VALID_STATUS:
         return {"ok": False, "reason": f"卡片状态不可用: {card.status}"}
+    if card.rule_version != RULE_VERSION:
+        return {"ok": False, "reason": f"卡片规则版本过期: {card.rule_version}"}
     if card.exec_cap is None:
         return {"ok": False, "reason": "卡片缺少执行仓位上限"}
     if not isinstance(card.candidates, list):

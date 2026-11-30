@@ -5,19 +5,16 @@
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
+from app.compass.budget import compute_exec_budget, compute_per_sector_cap
 from app.compass.constants import (
-    CAP_RATIO,
-    CAP_STEP,
     CORRELATION_LIMIT,
     CROWDING_HOT,
     EMPTY_REASON_PRIORITY,
     ETF_MAX_PREMIUM,
     ETF_MIN_ADV20,
     ETF_MIN_AUM,
-    MAX_PER_SECTOR,
     MIN_BREADTH,
     MIN_COMPOSITE,
     MIN_MEMBERS,
@@ -54,15 +51,6 @@ def tier_cap(tier: str) -> int:
     if tier not in TIER_CAP:
         raise ValueError(f"unknown tier: {tier!r}")
     return TIER_CAP[tier]
-
-
-def compute_per_sector_cap(exec_cap: int) -> int:
-    """单板块上限 = floor(min(20%, 总预算×40%) / 5%) × 5%。"""
-    raw = min(float(MAX_PER_SECTOR), float(exec_cap) * CAP_RATIO)
-    if raw <= 0:
-        return 0
-    # +1e-9 抵消二进制浮点误差，保证 16.0 不会被算成 15.999…
-    return int(math.floor(raw / CAP_STEP + 1e-9) * CAP_STEP)
 
 
 def rank_pool(candidates: list[dict], top_n: int = RANK_POOL_SIZE) -> list[dict]:
@@ -245,10 +233,12 @@ def build_decision(
     prev_rank_pool: set[str] | list[str],
     *,
     rule_version: str = RULE_VERSION,
+    confidence_score: int | None = None,
+    prev_exec_cap: int | None = None,
+    prev_tier: str | None = None,
 ) -> dict:
     """生成一份可落库的决策结果（不含数据库读写）。"""
     tier = aggregate_regime(regime_state)
-    market_cap = tier_cap(tier)
     pool = rank_pool(candidates)
     prev = set(prev_rank_pool)
 
@@ -274,8 +264,18 @@ def build_decision(
             f"通过门槛，但综合分排名第 {accepted.index(cand) + 1}，未进入 TOP3",
         ))
 
-    exec_cap = market_cap if output else 0
-    per_sector_cap = compute_per_sector_cap(exec_cap)
+    budget = compute_exec_budget(
+        tier=tier,
+        temp_score=temp_score,
+        output=output,
+        confidence_score=confidence_score,
+        prev_exec_cap=prev_exec_cap,
+        prev_tier=prev_tier,
+    )
+    for cand in output:
+        cand["budget_impacts"] = budget["impacts"].get(
+            str(cand.get("sector_code") or ""), []
+        )
     empty_reasons = [] if output else _empty_reasons(tier, pool, rejected)
 
     return {
@@ -283,9 +283,10 @@ def build_decision(
         "regime_state": regime_state,
         "regime_tier": tier,
         "temp_score": temp_score,
-        "market_cap": market_cap,
-        "exec_cap": exec_cap,
-        "per_sector_cap": per_sector_cap,
+        "market_cap": budget["market_cap"],
+        "exec_cap": budget["exec_cap"],
+        "per_sector_cap": budget["per_sector_cap"],
+        "budget": budget,
         "initial_pool_size": len(pool),
         "evaluated_count": len(candidates),
         "qualified_count": len(accepted),

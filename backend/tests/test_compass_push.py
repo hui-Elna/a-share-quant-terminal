@@ -39,6 +39,24 @@ def test_free_message_hides_etf_and_limits_candidates() -> None:
     assert "创新药" not in text
 
 
+def test_message_includes_budget_delta_and_adjustments() -> None:
+    text = content(build_message(payload(
+        budget={
+            "exec_cap": 25,
+            "delta": -5,
+            "breakdown": [
+                {"key": "温度修正", "kind": "adjust", "pct": -5, "delta": -5, "note": ""},
+                {"key": "拥挤修正", "kind": "adjust", "pct": -10, "delta": -10, "note": ""},
+                {"key": "单日限幅", "kind": "adjust", "pct": 0, "delta": 0, "note": ""},
+            ],
+        },
+    ), "pro"))
+    assert "较上一张 -5%" in text
+    assert "温度修正 -5%" in text
+    assert "拥挤修正 -10%" in text
+    assert "单日限幅" not in text.split("**预算调整**：", 1)[-1]
+
+
 def test_empty_card_message_explains_short_position() -> None:
     text = content(build_message(payload(
         budget={"exec_cap": 0},

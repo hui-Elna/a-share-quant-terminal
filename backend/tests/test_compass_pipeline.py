@@ -79,7 +79,7 @@ def test_tier_caps_are_fixed() -> None:
 def test_per_sector_cap_uses_5pct_floor() -> None:
     assert compute_per_sector_cap(80) == 20   # min(20, 32) -> 20
     assert compute_per_sector_cap(40) == 15   # min(20, 16) -> 15
-    assert compute_per_sector_cap(10) == 0    # min(20, 4)  -> 0
+    assert compute_per_sector_cap(10) == 5    # min(20, 4)  -> 0，最低 5
     assert compute_per_sector_cap(0) == 0
 
 
@@ -112,7 +112,8 @@ def test_build_decision_outputs_top3_without_backfill() -> None:
 
     assert decision["regime_tier"] == "attack"
     assert decision["market_cap"] == 80
-    assert decision["exec_cap"] == 80
+    # 温度 74 落在 70–79，按预算 v2 扣减 5%
+    assert decision["exec_cap"] == 75
     assert decision["per_sector_cap"] == 20
     assert [c["sector_code"] for c in decision["output"]] == ["S0", "S1", "S2"]
     cutoff = [r for r in decision["rejected"] if r["reason_code"] == "TOP_N_CUTOFF"]
