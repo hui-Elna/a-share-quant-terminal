@@ -380,6 +380,7 @@
 | `20261115_0013_signal_score_precision.py` | 分数精度 |
 | `20261115_0014_push_log.py` | 推送日志 |
 | `20261123_0019_drop_legacy_state.py` | 删除历史状态表 `app_watchlist_state` |
+| `20261130_0020_signal_schema_v5.py` | C1/C3 风控：`stg_run.signal_schema` 默认值升到 5 |
 
 约定：
 
