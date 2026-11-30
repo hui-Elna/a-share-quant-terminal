@@ -1,7 +1,7 @@
 # GFNA V5 · 接口契约（API Contract）
 
 > 本文件是**前后端并行的唯一事实源**。任何一端要改字段，先改这里。
-> 版本：5.4（C1/C3 风控与确认闸门） ｜ 基础前缀：`/api/v1` ｜ 编码：UTF-8 ｜ 时间：ISO-8601（含时区）
+> 版本：5.5（仓位罗盘 V10：预算 v2 + 板块拥挤度） ｜ 基础前缀：`/api/v1` ｜ 编码：UTF-8 ｜ 时间：ISO-8601（含时区）
 
 **变更记录**
 
@@ -12,6 +12,7 @@
 | 5.2 | 2026-11-21 | 仓位罗盘 V9：决策卡 / 情景卡 / T+1 / 复盘 / 推送 |
 | 5.3 | 2026-11-22 | 纸面组合回填、成分股广度、ETF 映射；补充 V6–V9 路由索引与错误码 |
 | 5.4 | 2026-11-28 | C1 市场温度/避险闸门与追高过滤、C3 连续确认与 MA20 斜率、C1/C3 止损参数；信号 schema v5 |
+| 5.5 | 2026-11-30 | 仓位罗盘 V10：预算 v2（温度/板块结构/拥挤/广度/把握度）、板块拥挤度与估值接口、`fact_sector_valuation_daily` |
 
 ---
 
@@ -887,6 +888,8 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/compass/today?trade_date=` | 当日决策卡 + 仪表盘 + 候选池 + T+1 校验条；无卡返回 409 `DATA_NOT_READY` |
+| GET | `/api/v1/compass/crowding?trade_date=&sector_type=&sort=&order=&limit=&offset=&search=` | 板块拥挤度列表；不依赖决策卡，无数据返回 200 空列表 |
+| GET | `/api/v1/compass/crowding/{sector_code}?trade_date=` | 单板块估值/拥挤详情与最近 250 个交易日历史；不存在 404 |
 | GET | `/api/v1/compass/cards?limit=&offset=` | 历史卡片摘要；免费版最多 7 条 |
 | GET | `/api/v1/compass/cards/{card_id}` | 卡片详情；不存在 404 |
 | GET | `/api/v1/compass/scenarios?trade_date=` | 六张情景卡与当前状态、`action_priority` |
@@ -898,6 +901,7 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 | POST | `/api/v1/compass/admin/check/{card_id}` | 执行 T+1 校验（`X-Admin-Key`） |
 | POST | `/api/v1/compass/admin/push/{card_id}` | 企业微信推送（`X-Admin-Key`，幂等） |
 | POST | `/api/v1/compass/admin/backfill-paper` | 聚合 active 纸面组合净值回填 `fact_paper_portfolio` |
+| POST | `/api/v1/compass/admin/backfill-crowding?start=&end=` | 回填板块估值/拥挤度快照（`sector_valuation` 任务） |
 | POST | `/api/v1/compass/admin/etf-sync?trade_date=&mode=auto\|seed\|live&limit=` | 同步 ETF 日行情并重建板块映射 |
 | GET | `/api/v1/compass/admin/etf-coverage?trade_date=` | 映射覆盖率、候选池覆盖、缺失板块与数据源标注 |
 | GET | `/api/v1/compass/admin/cards/{card_id}` | 管理端读取卡片详情（含未脱敏字段） |
@@ -909,15 +913,21 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 ```json
 {
   "card_id": "…", "trade_date": "2026-11-20",
-  "rule_version": "compass-1.0.0", "signal_version": "sector-v5.1",
+  "rule_version": "compass-2.0.0", "signal_version": "sector-v5.1",
   "regime": { "state": "repair_up", "tier": "range", "label": "震荡" },
   "temperature": { "score": 56, "band": "平稳" },
-  "budget": { "market_cap": 40, "exec_cap": 40, "per_sector_cap": 15 },
+  "budget": {
+    "market_cap": 40, "exec_cap": 35, "per_sector_cap": 10,
+    "prev_exec_cap": 40, "delta": -5,
+    "breakdown": [ /* base / adjust / result，每步含 key/pct/delta/note */ ]
+  },
   "candidates": [ /* 含 composite/technical/sentiment/news/情绪分位/ETF/reasons/checks；
-                     V9.1 追加 breadth_below_ma20 / breadth_below_count / breadth_valid_members */ ],
+                     V9.1 追加 breadth_below_ma20 / breadth_below_count / breadth_valid_members；
+                     V10 追加 budget_impacts */ ],
   "rejected": [ /* reason_code + reason_text，含 TOP_N_CUTOFF */ ],
   "empty_reasons": [ /* code + text，按优先级 */ ],
-  "derivation": [ /* 5 步推导链，服务端生成 */ ],
+  "derivation": [ /* 3 条 context + 预算步骤，服务端生成 */ ],
+  "budget_history": [ /* 最近 30 张同规则版本卡片：trade_date/exec_cap/regime_tier */ ],
   "check": { "status": "PASS|WARN|DELAYED|DROPPED|SUSPENDED|IDLE|PENDING", "title": "…", "text": "…" },
   "scenarios": [ /* 六张卡，含 condition/action/invalid/basis */ ],
   "idle_days": 0,
@@ -928,9 +938,12 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 ### 9.4 口径
 
 - 状态读取现有五态状态机，不重算；5→3 聚合：`trend_up`→进攻 80%，`repair_up`→震荡 40%，
-  `bottoming/pull_down/risk_off`→防守 10%。
-- 输出为空时 `exec_cap=0`，主视觉为“空仓”，不回退到市场层 10%。
-- 单板块上限：`floor(min(20%, exec_cap×40%)/5%)×5%`。
+  `bottoming/pull_down/risk_off`→防守 10%。上限不变，执行预算在档位内连续调节。
+- 预算 v2：`exec_cap = clamp5(档位上限×候选结构系数 + 温度修正 + 拥挤修正 + 广度修正 + 把握度修正)`；
+  候选结构系数 1/2/3 个为 0.5/0.75/1.0；温度 ≥80/70–79/<20 为 -10/-5/-5；拥挤分位 ≥90 且净流出 -10，
+  ≥80 且净流出 -5，≥90 为 -5；任一候选跌破 MA20 超 60% 为 -5；把握度 <45 为 -5。
+- 单日变化限幅 ±15%；档位切换、首次卡片、预算归零不受限。输出为空时 `exec_cap=0`。
+- 单板块上限：`exec_cap=0→0`；否则 `max(5, min(exec_cap, floor5(min(20%, exec_cap×40%))))`。
 - 候选输出最多 3 个，不补位；`rejected` 同时包含门槛失败与 `TOP_N_CUTOFF`。
 - T+1 偏离判定用 `abs(gap) > 2.00%`，恰好 2.00% 不触发；10:00 未处理转 `EXPIRED`。
 
@@ -938,8 +951,9 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 
 `dim_etf_sector_map`、`fact_etf_daily`、`fact_sector_sentiment_percentile`、
 `fact_decision_card`、`fact_decision_check`、`fact_scenario_trigger`、
-`fact_signal_failure`、`fact_paper_portfolio`、`compass_push_log`。
-迁移：`alembic/versions/20261121_0018_compass.py`（幂等）。
+`fact_signal_failure`、`fact_paper_portfolio`、`compass_push_log`、
+`fact_sector_valuation_daily`（V10 板块估值/拥挤度日快照）。
+迁移：`alembic/versions/20261121_0018_compass.py`、`alembic/versions/20261130_0021_sector_valuation.py`（均幂等）。
 
 ### 9.6 纸面组合回填与 ETF 数据依赖（V9.1 追加）
 
@@ -1029,9 +1043,53 @@ upsert `fact_paper_portfolio`。`review` 追加：
 | 管理密钥缺失/错误 | 403 | `BAD_REQUEST` | `ADMIN_AUTH` |
 | ETF 主映射冲突 | 422 | `INVALID_PARAM` | `MULTIPLE_PRIMARY_ETF` |
 
+### 9.8 板块拥挤度（V10 追加）
+
+`GET /api/v1/compass/crowding` 查询参数：`trade_date`、`sector_type=all|industry|concept`、
+`sort=crowding|pe|pb|dv|amount_share|ret20|sentiment|inflow`、`order=asc|desc`、
+`limit=1..200`、`offset`、`search<=32`。
+
+响应：
+
+```json
+{
+  "trade_date": "2026-11-28", "stale": false, "count": 92,
+  "items": [{
+    "sector_code": "BK1036", "sector_name": "半导体", "sector_type": "industry",
+    "member_count": 82, "valid_pe_count": 78, "valid_pb_count": 80,
+    "pe_median": 42.3, "pe_p25": 25.1, "pe_p75": 68.4,
+    "pe_percentile": 86, "pe_cross_percentile": 92,
+    "pb_median": 4.1, "pb_percentile": 78, "pb_cross_percentile": 88,
+    "dv_median": 0.8, "dv_percentile": 22, "loss_ratio": 0.12,
+    "amount_share": 0.0712, "amount_share_percentile": 96,
+    "turnover_percentile": 91, "ret20": 18.4, "ret20_percentile": 89,
+    "sentiment_percentile": 93, "crowding_score": 92, "crowding_level": "过热",
+    "main_net_inflow": -1200000000, "main_net_inflow_5d": -2100000000,
+    "etf_code": "512480", "etf_name": "半导体ETF",
+    "etf_premium_rate": 0.42, "etf_aum": 12800000000, "etf_adv20": 940000000
+  }],
+  "summary": { "total": 92, "hot": 6, "warm": 11, "normal": 60, "cold": 9,
+               "insufficient": 6, "pe_coverage": 0.78, "pb_coverage": 0.82 },
+  "quality_warnings": [], "freshness": []
+}
+```
+
+口径：
+
+- 数据只读 `fact_sector_valuation_daily`；ETF 字段按当日主映射合并，无映射为 `null`。
+- 无当日数据时回退最近有数据的交易日并带 `stale=true`；完全无数据返回 200 空列表。
+- 排序时 `null` 永远置底。估值由个股 `pe_ttm/pb/dv_ttm` 按 SCD2 当日有效成分聚合；
+  PE/PB 只取正值，PE/PB 有效样本 <5 时估值为 `null`；历史分位窗口 250 日，样本 <60 为 `null`。
+- 拥挤分只由情绪分位/成交额占比分位/换手率分位/20 日涨幅分位按 0.30/0.30/0.20/0.20 加权；
+  可用项 <2 时为 `null`；估值不进入拥挤分。
+
+`GET /api/v1/compass/crowding/{sector_code}` 返回 `sector`（同列表项）、
+`history`（最近 250 日：`dates/pe_median/pb_median/dv_median/crowding_score/sentiment_percentile/amount_share`）、
+`definitions` 与 `freshness`；板块不存在返回 404 `NOT_FOUND`。
+
 ---
 
-## 10. V6–V9 追加接口索引
+## 10. V6–V10 追加接口索引
 
 以下接口已在运行，字段细节以各模块实现与 `/docs` OpenAPI 为准；本表保证“代码有、契约有”。
 

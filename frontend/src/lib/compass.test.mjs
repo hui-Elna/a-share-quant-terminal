@@ -5,14 +5,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  budgetTone,
   clampPercent,
+  crowdingTone,
   filterScenarios,
+  formatBudgetDelta,
   formatCap,
   formatYi,
   pctTone,
   previewScenarios,
+  sortCrowding,
   statusLabel,
   statusTone,
+  waterfallWidth,
 } from './compass.ts'
 
 test('formatCap 区分空仓与正预算', () => {
@@ -61,4 +66,47 @@ test('情绪分位色调与金额格式', () => {
   assert.match(pctTone(null), /muted/)
   assert.equal(formatYi(1.28e10), '128.0 亿')
   assert.equal(formatYi(null), '—')
+})
+
+test('预算变化文案与色调', () => {
+  assert.equal(formatBudgetDelta(null), '—')
+  assert.equal(formatBudgetDelta(0), '未变化')
+  assert.equal(formatBudgetDelta(5), '+5%')
+  assert.equal(formatBudgetDelta(-10), '-10%')
+  assert.match(budgetTone(5), /text-up/)
+  assert.match(budgetTone(-5), /warning/)
+  assert.match(budgetTone(0), /muted/)
+})
+
+test('拥挤等级色调', () => {
+  assert.match(crowdingTone('过热'), /text-up/)
+  assert.match(crowdingTone('偏热'), /warning/)
+  assert.match(crowdingTone('正常'), /foreground/)
+  assert.match(crowdingTone('偏冷'), /muted/)
+  assert.match(crowdingTone('样本不足'), /muted/)
+})
+
+test('拥挤度排序：null 永远置底且不修改原数组', () => {
+  const rows = [
+    { code: 'A', crowding_score: 50 },
+    { code: 'B', crowding_score: null },
+    { code: 'C', crowding_score: 90 },
+  ]
+  const original = [...rows]
+  assert.deepEqual(
+    sortCrowding(rows, 'crowding_score', 'desc').map((row) => row.code),
+    ['C', 'A', 'B'],
+  )
+  assert.deepEqual(
+    sortCrowding(rows, 'crowding_score', 'asc').map((row) => row.code),
+    ['A', 'C', 'B'],
+  )
+  assert.deepEqual(rows, original)
+})
+
+test('瀑布条宽度边界', () => {
+  assert.equal(waterfallWidth(-10, 40), 25)
+  assert.equal(waterfallWidth(null, 40), 0)
+  assert.equal(waterfallWidth(10, 0), 0)
+  assert.equal(waterfallWidth(100, 40), 100)
 })

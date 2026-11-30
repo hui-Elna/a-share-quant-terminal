@@ -6,6 +6,27 @@
 
 ---
 
+## 0. 仓位罗盘 V10：预算 v2 + 板块拥挤度（2026-11-30）
+
+| 变更 | 范围 |
+|---|---|
+| 预算 v2：档位上限 80/40/10 不变，执行预算按候选结构、温度极值、拥挤度、广度、把握度连续调节，5% 步长、单日 ±15% 限幅 | `backend/app/compass/budget.py`、`constants.py`、`pipeline.py`、`service.py` |
+| 修复防守档“预算 10%、单板块上限 0%”：单板块上限最低 5% | `backend/app/compass/budget.py`、`tests/test_compass_budget.py` |
+| 决策卡持久化预算推导步骤；`/compass/today` 追加 `budget.breakdown`、`budget.prev_exec_cap`、`budget.delta`、`budget_history` | `backend/app/compass/service.py`、前端类型 |
+| 新增板块估值/拥挤度日快照表与每日任务：个股 `pe_ttm/pb/dv_ttm` 按 SCD2 成分聚合，250 日分位与横截面分位 | `fact_sector_valuation_daily`、`sector_valuation.py`、迁移 `0021_sector_valuation` |
+| 新增 `GET /compass/crowding`、`GET /compass/crowding/{sector_code}`、`POST /compass/admin/backfill-crowding` | `backend/app/compass/crowding.py`、`api/v1/compass.py` |
+| 前端新增“板块拥挤度”Tab、预算因果链、预算瀑布、30 日预算历史、候选预算影响标签 | `frontend/src/components/compass/*`、`CompassPage.tsx` |
+| 规则版本升级 `compass-2.0.0`；`daily_chain.find_card` 按当前规则版本过滤 | `constants.py`、`daily_chain.py` |
+| 演示站补齐三态预算字段与 `compass_crowding.json`；页面 eyebrow V9 → V10 | `frontend/public/demo/*`、`site/index.html` |
+
+验证：后端新增预算/估值纯函数用例通过；`test_compass_*` 与 `test_daily_chain` 共 87 passed；
+`GFNA_TEST_DB=1 pytest tests/integration` → 42 passed（临时 PostgreSQL 18.4 集群）；
+`pytest tests -q` 无测试库环境 → 781 passed / 77 skipped；前端 `npm run build`、
+`npm run test:compass`、`npm run build:demo` 通过；演示站浏览器验证进攻 75%、震荡 35%、
+防守空仓、预算传导链、预算瀑布与拥挤度 Tab 正常。
+
+---
+
 ## 0. P0 修复：备份、数据重采与 API 回归（2026-11-24）
 
 | 变更 | 范围 |

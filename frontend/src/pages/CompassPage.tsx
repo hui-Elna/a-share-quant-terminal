@@ -4,7 +4,7 @@
  * 四个视图：今日决策 / 情景卡 / 复盘验证 / 规则与边界。
  * 产品原则：只做风险预算与决策约束，不给单一买卖结论，不展示收益率。
  */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, ChevronDown, Lock, ShieldCheck, X } from 'lucide-react'
@@ -13,10 +13,14 @@ import {
 } from 'recharts'
 import PageHeader from '../components/PageHeader'
 import { EmptyState, ErrorState, SkeletonCard } from '../components/StateViews'
+import BudgetHistory from '../components/compass/BudgetHistory'
+import BudgetWaterfall from '../components/compass/BudgetWaterfall'
+import CrowdingView from '../components/compass/CrowdingView'
+import DecisionChain from '../components/compass/DecisionChain'
 import { cn } from '../lib/utils'
 import {
-  clampPercent, filterScenarios, formatCap, pctTone, previewScenarios,
-  regimeTone, statusLabel, statusTone,
+  clampPercent, filterScenarios, formatBudgetDelta, formatCap, pctTone,
+  previewScenarios, regimeTone, statusLabel, statusTone,
 } from '../lib/compass'
 import {
   DEMO_MODE, fetchCompassDemoState, fetchCompassReview, fetchCompassRules,
@@ -27,6 +31,7 @@ import {
 
 const TABS = [
   { key: 'today', label: '今日决策' },
+  { key: 'crowding', label: '板块拥挤度' },
   { key: 'scenarios', label: '情景卡' },
   { key: 'review', label: '复盘验证' },
   { key: 'rules', label: '规则与边界' },
@@ -59,6 +64,13 @@ export default function CompassPage() {
   const [tab, setTab] = useState<TabKey>('today')
   const [demoState, setDemoState] = useState<DemoState>('range')
   const [chainOpen, setChainOpen] = useState(false)
+  const [focusSector, setFocusSector] = useState<string | null>(null)
+
+  const handleFocusHandled = useCallback(() => setFocusSector(null), [])
+  const handleOpenCrowding = useCallback((sectorCode: string) => {
+    setFocusSector(sectorCode)
+    setTab('crowding')
+  }, [])
 
   const todayQuery = useQuery({
     queryKey: ['compass', 'today', demoState],
@@ -96,9 +108,9 @@ export default function CompassPage() {
       className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
     >
       <PageHeader
-        eyebrow="Risk Compass · V9"
+        eyebrow="Risk Compass · V10"
         title="仓位罗盘"
-        description="每天回答四件事：做不做、最多做多大、往哪个方向、什么条件下撤。不给单一买卖结论，不承诺收益。"
+        description="市场温度 × 板块结构 × 风险预算。每天回答四件事：做不做、最多做多大、往哪个方向、什么条件下撤。不给单一买卖结论，不承诺收益。"
         actions={DEMO_MODE ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] text-muted-foreground">演示：市场状态</span>
@@ -151,6 +163,15 @@ export default function CompassPage() {
           query={todayQuery}
           onOpenChain={() => setChainOpen(true)}
           onGoScenarios={() => setTab('scenarios')}
+          onOpenCrowding={handleOpenCrowding}
+        />
+      )}
+
+      {tab === 'crowding' && (
+        <CrowdingView
+          today={todayQuery.data}
+          focusSector={focusSector}
+          onFocusHandled={handleFocusHandled}
         />
       )}
 
@@ -184,10 +205,12 @@ function TodayView({
   query,
   onOpenChain,
   onGoScenarios,
+  onOpenCrowding,
 }: {
   query: UseQueryResult<CompassToday, Error>
   onOpenChain: () => void
   onGoScenarios: () => void
+  onOpenCrowding: (sectorCode: string) => void
 }) {
   const actionMutation = useMutation({
     mutationFn: ({ checkId, action }: { checkId: string; action: 'DELAY' | 'DROP' }) =>
@@ -212,8 +235,8 @@ function TodayView({
 
   const initialPool = data.candidates.length + data.rejected.length
   const summary = data.budget.exec_cap > 0
-    ? `温度 ${data.temperature.score ?? '—'} / 100，${data.temperature.band}区间。初筛 ${initialPool} 个板块，输出 ${data.candidates.length} 个。总预算上限 ${data.budget.market_cap}%，单板块不超过 ${data.budget.per_sector_cap}%。`
-    : `温度 ${data.temperature.score ?? '—'} / 100，${data.temperature.band}区间。候选池为空，执行仓位归零。已连续空仓 ${data.idle_days} 个交易日。`
+    ? `温度 ${data.temperature.score ?? '—'} / 100，${data.temperature.band}区间。初筛 ${initialPool} 个板块，输出 ${data.candidates.length} 个。执行预算 ${data.budget.exec_cap}%（档位上限 ${data.budget.market_cap}%），单板块不超过 ${data.budget.per_sector_cap}%。`
+    : `温度 ${data.temperature.score ?? '—'} / 100，${data.temperature.band}区间。候选池为空，执行预算归零。已连续空仓 ${data.idle_days} 个交易日。`
 
   return (
     <>
@@ -225,10 +248,17 @@ function TodayView({
         onAction={(checkId, action) => actionMutation.mutate({ checkId, action })}
       />
 
+      <section className="border-b border-border/70 py-6">
+        {eyebrow('预算传导链 · 温度 → 状态 → 板块 → 预算')}
+        <div className="mt-4">
+          <DecisionChain data={data} />
+        </div>
+      </section>
+
       <section className="grid gap-10 border-b border-border/70 py-9 lg:grid-cols-[1.35fr_.65fr]">
         <div>
           {eyebrow(`今日执行结论 · 依据 ${data.trade_date} 收盘`)}
-          <div className="mt-3 flex items-end gap-2">
+          <div className="mt-3 flex items-end gap-3">
             <span
               className={cn(
                 'font-mono leading-[0.9] tracking-[-0.06em]',
@@ -237,9 +267,14 @@ function TodayView({
             >
               {formatCap(data.budget.exec_cap)}
             </span>
+            <span className={cn('pb-2 font-mono text-[12px]', data.budget.delta && data.budget.delta < 0 ? 'text-warning' : 'text-muted-foreground')}>
+              {formatBudgetDelta(data.budget.delta)}
+            </span>
           </div>
           <p className="mt-4 max-w-xl text-[13px] leading-7 text-muted-foreground">{summary}</p>
+          <BudgetWaterfall budget={data.budget} />
           <BudgetBar marketCap={data.budget.market_cap} perSector={data.budget.per_sector_cap} />
+          <BudgetHistory history={data.budget_history ?? []} />
         </div>
 
         <div className="lg:border-l lg:border-border/70 lg:pl-8">
@@ -251,6 +286,7 @@ function TodayView({
             <MiniStat label="市场温度" value={data.temperature.score ?? '—'} suffix="/100" />
             <MiniStat label="输出板块" value={data.candidates.length} suffix="个" />
             <MiniStat label="单板块上限" value={`${data.budget.per_sector_cap}%`} />
+            <MiniStat label="较昨日预算" value={formatBudgetDelta(data.budget.delta)} />
             <MiniStat label="空仓天数" value={data.idle_days} suffix="日" />
           </div>
           <button type="button" onClick={onOpenChain} className="mt-6 flex items-center gap-1.5 border-b border-border pb-0.5 text-[12px] hover:border-foreground">
@@ -293,7 +329,7 @@ function TodayView({
           title="候选池 · 通过五道门槛"
           hint={`全量评估 ${data.candidates.length + data.rejected.length} 个 · 输出 ${data.candidates.length} 个`}
         />
-        <CandidateTable data={data} />
+        <CandidateTable data={data} onOpenCrowding={onOpenCrowding} />
       </section>
     </>
   )
@@ -497,7 +533,13 @@ function DashboardPanel({ data }: { data: CompassToday }) {
   )
 }
 
-function CandidateTable({ data }: { data: CompassToday }) {
+function CandidateTable({
+  data,
+  onOpenCrowding,
+}: {
+  data: CompassToday
+  onOpenCrowding: (sectorCode: string) => void
+}) {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const toggle = (code: string) => {
     setOpen((prev) => {
@@ -509,6 +551,9 @@ function CandidateTable({ data }: { data: CompassToday }) {
   }
 
   if (data.candidates.length === 0) {
+    const zeroStep = (data.budget.breakdown ?? []).find(
+      (step) => step.kind === 'adjust' && (step.delta ?? 0) < 0 && step.note.includes('归零'),
+    )
     return (
       <div>
         <div className="flex items-end gap-3">
@@ -516,6 +561,11 @@ function CandidateTable({ data }: { data: CompassToday }) {
           <span className="pb-2 text-[12px] text-muted-foreground">个板块通过五道门槛</span>
         </div>
         <p className="mt-4 text-[14px]">候选池为空。这不是数据故障，是今天的结论。</p>
+        {zeroStep && (
+          <p className="mt-3 border-l-2 border-warning bg-warning/5 px-3 py-2 text-[11px] text-warning">
+            预算归零：{zeroStep.note}
+          </p>
+        )}
         <ul className="mt-4 max-w-xl">
           {data.empty_reasons.map((row) => (
             <li key={row.code} className="relative border-b border-dashed border-border/60 py-2 pl-5 text-[12px] text-muted-foreground">
@@ -567,7 +617,9 @@ function CandidateTable({ data }: { data: CompassToday }) {
                   <span className="font-mono text-[11px]">{cand.etf_code ?? '—'}</span>
                   <span className="text-[10px] text-brass">关注</span>
                 </button>
-                {expanded && <CandidateDetail cand={cand} />}
+                {expanded && (
+                  <CandidateDetail cand={cand} onOpenCrowding={onOpenCrowding} />
+                )}
               </div>
             )
           })}
@@ -602,7 +654,14 @@ function NumberCell({ value, dim = false }: { value: number | null; dim?: boolea
   )
 }
 
-function CandidateDetail({ cand }: { cand: CompassCandidate }) {
+function CandidateDetail({
+  cand,
+  onOpenCrowding,
+}: {
+  cand: CompassCandidate
+  onOpenCrowding: (sectorCode: string) => void
+}) {
+  const impacts = cand.budget_impacts ?? []
   return (
     <div className="border-b border-border/60 bg-brass/5 px-2 py-5 pl-10">
       <div className="grid gap-7 md:grid-cols-2">
@@ -626,6 +685,29 @@ function CandidateDetail({ cand }: { cand: CompassCandidate }) {
             ))}
           </ul>
         </div>
+      </div>
+      <div className="mt-5 border-t border-border/60 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-[9px] tracking-[0.1em] text-muted-foreground">预算影响</div>
+          <button
+            type="button"
+            onClick={() => onOpenCrowding(cand.sector_code)}
+            className="border-b border-border pb-0.5 text-[11px] hover:border-foreground"
+          >
+            查看拥挤度与估值 →
+          </button>
+        </div>
+        {impacts.length > 0 ? (
+          <ul className="mt-2 space-y-1.5">
+            {impacts.map((impact) => (
+              <li key={impact} className="relative pl-3.5 text-[11px] leading-6 text-warning">
+                <span className="absolute left-0 top-2.5 h-1 w-1 bg-warning" />{impact}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[11px] text-muted-foreground">该板块未触发预算扣减。</p>
+        )}
       </div>
     </div>
   )

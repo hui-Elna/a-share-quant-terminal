@@ -68,3 +68,51 @@ export function formatYi(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   return `${(value / 1e8).toFixed(1)} 亿`
 }
+
+export function formatBudgetDelta(delta: number | null): string {
+  if (delta === null || !Number.isFinite(delta)) return '—'
+  if (delta === 0) return '未变化'
+  return `${delta > 0 ? '+' : ''}${delta}%`
+}
+
+export function budgetTone(delta: number | null): string {
+  if (delta === null || !Number.isFinite(delta) || delta === 0) {
+    return 'text-muted-foreground'
+  }
+  return delta > 0 ? 'text-up' : 'text-warning'
+}
+
+export function crowdingTone(level: string): string {
+  if (level === '过热') return 'text-up'
+  if (level === '偏热') return 'text-warning'
+  if (level === '正常') return 'text-foreground'
+  return 'text-muted-foreground'
+}
+
+export function sortCrowding<T extends object>(
+  items: T[],
+  key: string,
+  order: 'asc' | 'desc',
+): T[] {
+  const direction = order === 'asc' ? 1 : -1
+  const value = (item: T): number | null => {
+    const raw = (item as Record<string, unknown>)[key]
+    if (raw === null || raw === undefined) return null
+    const number = typeof raw === 'number' ? raw : Number(raw)
+    return Number.isFinite(number) ? number : null
+  }
+  return [...items].sort((left, right) => {
+    const a = value(left)
+    const b = value(right)
+    if (a === null && b === null) return 0
+    if (a === null) return 1
+    if (b === null) return -1
+    return (a - b) * direction
+  })
+}
+
+export function waterfallWidth(delta: number | null, ceiling: number): number {
+  if (!Number.isFinite(ceiling) || ceiling <= 0) return 0
+  if (delta === null || !Number.isFinite(delta)) return 0
+  return clampPercent((Math.abs(delta) / ceiling) * 100)
+}

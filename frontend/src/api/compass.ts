@@ -9,6 +9,37 @@ export type CompassTier = 'free' | 'pro'
 export type RegimeTier = 'attack' | 'range' | 'defense'
 export type DemoState = 'attack' | 'range' | 'defense'
 
+export interface CompassFreshnessItem {
+  dataset: string
+  status: string
+  last_trade_date?: string | null
+}
+
+export type CompassBudgetStepKind = 'base' | 'adjust' | 'result' | 'context'
+
+export interface CompassBudgetStep {
+  key: string
+  kind: CompassBudgetStepKind
+  pct: number | null
+  delta: number | null
+  note: string
+}
+
+export interface CompassBudget {
+  market_cap: number
+  exec_cap: number
+  per_sector_cap: number
+  prev_exec_cap: number | null
+  delta: number | null
+  breakdown: CompassBudgetStep[]
+}
+
+export interface CompassBudgetHistoryPoint {
+  trade_date: string
+  exec_cap: number
+  regime_tier: RegimeTier
+}
+
 export interface CompassCandidate {
   rank?: number
   sector_code: string
@@ -28,6 +59,7 @@ export interface CompassCandidate {
   breadth_valid_members?: number | null
   reasons?: string[]
   checks?: string[]
+  budget_impacts?: string[]
   tag?: string
 }
 
@@ -82,16 +114,17 @@ export interface CompassToday {
   signal_version: string
   regime: { state: string; tier: RegimeTier; label: string }
   temperature: { score: number | null; band: string }
-  budget: { market_cap: number; exec_cap: number; per_sector_cap: number }
+  budget: CompassBudget
   candidates: CompassCandidate[]
   rejected: CompassRejected[]
   empty_reasons: { code: string; text: string; count?: number }[]
   derivation: CompassDerivation[]
+  budget_history: CompassBudgetHistoryPoint[]
   check: CompassCheck
   scenarios: CompassScenario[]
   idle_days: number
   locked_scenario_ids?: string[]
-  freshness: { dataset: string; status: string; last_trade_date?: string | null }[]
+  freshness: CompassFreshnessItem[]
 }
 
 export interface CompassScenarios {
@@ -145,6 +178,99 @@ export interface CompassRules {
   scenario_ids: string[]
 }
 
+export interface CompassCrowdingItem {
+  sector_code: string
+  sector_name: string
+  sector_type: string
+  member_count: number
+  valid_pe_count: number
+  valid_pb_count: number
+  pe_median: number | null
+  pe_p25: number | null
+  pe_p75: number | null
+  pe_percentile: number | null
+  pe_cross_percentile: number | null
+  pb_median: number | null
+  pb_p25: number | null
+  pb_p75: number | null
+  pb_percentile: number | null
+  pb_cross_percentile: number | null
+  dv_median: number | null
+  dv_percentile: number | null
+  loss_ratio: number | null
+  amount_share: number | null
+  amount_share_percentile: number | null
+  turnover_percentile: number | null
+  ret20: number | null
+  ret20_percentile: number | null
+  sentiment_percentile: number | null
+  crowding_score: number | null
+  crowding_level: string
+  main_net_inflow: number | null
+  main_net_inflow_5d: number | null
+  etf_code: string | null
+  etf_name: string | null
+  etf_premium_rate: number | null
+  etf_aum: number | null
+  etf_adv20: number | null
+}
+
+export interface CompassCrowdingSummary {
+  total: number
+  hot: number
+  warm: number
+  normal: number
+  cold: number
+  insufficient: number
+  pe_coverage: number | null
+  pb_coverage: number | null
+}
+
+export interface CompassCrowdingResponse {
+  trade_date: string | null
+  stale?: boolean
+  count: number
+  items: CompassCrowdingItem[]
+  summary: CompassCrowdingSummary
+  quality_warnings: string[]
+  freshness: CompassFreshnessItem[]
+  empty_reason?: string
+}
+
+export interface CompassCrowdingHistory {
+  dates: string[]
+  pe_median: (number | null)[]
+  pb_median: (number | null)[]
+  dv_median: (number | null)[]
+  crowding_score: (number | null)[]
+  sentiment_percentile: (number | null)[]
+  amount_share: (number | null)[]
+}
+
+export interface CompassCrowdingDefinition {
+  key: string
+  label: string
+  note: string
+}
+
+export interface CompassCrowdingDetail {
+  trade_date: string
+  stale?: boolean
+  sector: CompassCrowdingItem
+  history: CompassCrowdingHistory
+  definitions: CompassCrowdingDefinition[]
+  freshness: CompassFreshnessItem[]
+}
+
+export const CROWDING_DEFINITIONS: CompassCrowdingDefinition[] = [
+  { key: 'pe_median', label: '中位 PE_TTM', note: '仅统计 PE>0 的成分股' },
+  { key: 'pb_median', label: '中位 PB', note: '仅统计 PB>0 的成分股' },
+  { key: 'dv_median', label: '中位股息率', note: '含 0 股息成分；越高通常越便宜' },
+  { key: 'pe_percentile', label: 'PE 历史分位', note: '行业内最近 250 个交易日，样本 <60 显示为空' },
+  { key: 'pe_cross_percentile', label: 'PE 横截面分位', note: '当日全部板块之间的相对位置' },
+  { key: 'crowding_score', label: '交易拥挤分', note: '情绪/成交占比/换手/20日涨幅加权，不含估值' },
+]
+
 function tierHeaders(tier: CompassTier): Record<string, string> | undefined {
   return tier === 'free' ? { 'X-Compass-Tier': 'free' } : undefined
 }
@@ -171,6 +297,60 @@ export function fetchCompassReview(days = 252): Promise<CompassReview> {
 
 export function fetchCompassRules(): Promise<CompassRules> {
   return request<CompassRules>('/compass/rules')
+}
+
+export function fetchCompassCrowding(
+  tradeDate?: string,
+  query: {
+    sector_type?: 'all' | 'industry' | 'concept'
+    sort?: string
+    order?: 'asc' | 'desc'
+    limit?: number
+    offset?: number
+    search?: string
+  } = {},
+): Promise<CompassCrowdingResponse> {
+  return request<CompassCrowdingResponse>('/compass/crowding', {
+    query: { trade_date: tradeDate, ...query },
+  })
+}
+
+export async function fetchCompassCrowdingDetail(
+  sectorCode: string,
+  tradeDate?: string,
+): Promise<CompassCrowdingDetail> {
+  if (DEMO_MODE) {
+    const data = await fetchCompassCrowdingDemo()
+    const sector = data.items.find((item) => item.sector_code === sectorCode)
+    if (!sector) throw new Error('演示板块不存在')
+    return {
+      trade_date: data.trade_date ?? '',
+      stale: false,
+      sector,
+      history: {
+        dates: [],
+        pe_median: [],
+        pb_median: [],
+        dv_median: [],
+        crowding_score: [],
+        sentiment_percentile: [],
+        amount_share: [],
+      },
+      definitions: CROWDING_DEFINITIONS,
+      freshness: data.freshness,
+    }
+  }
+  return request<CompassCrowdingDetail>(
+    `/compass/crowding/${encodeURIComponent(sectorCode)}`,
+    { query: { trade_date: tradeDate } },
+  )
+}
+
+export async function fetchCompassCrowdingDemo(): Promise<CompassCrowdingResponse> {
+  if (!DEMO_MODE) throw new Error('fetchCompassCrowdingDemo 仅用于演示模式')
+  const response = await fetch('/demo/compass_crowding.json')
+  if (!response.ok) throw new Error('演示拥挤度快照不存在')
+  return (await response.json()) as CompassCrowdingResponse
 }
 
 export function submitCheckAction(
