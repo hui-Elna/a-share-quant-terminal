@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import inspect
 
+from app.compass import crowding as crowding_service
 from app.compass.crowding import crowding_detail, list_crowding
 from app.core.errors import NotFoundError
 from app.db.models import (
@@ -117,10 +118,14 @@ async def _seed(db) -> None:
     await db.flush()
 
 
-async def test_crowding_list_without_decision_card(db_session) -> None:
+async def test_crowding_list_without_decision_card(db_session, monkeypatch) -> None:
     await _require_table(db_session)
     await _seed(db_session)
 
+    async def _current(_db) -> date:
+        return DAY
+
+    monkeypatch.setattr(crowding_service, "current_trade_date", _current)
     result = await list_crowding(db_session)
     assert result["trade_date"] == DAY.isoformat()
     assert result["count"] == 3
@@ -140,29 +145,105 @@ async def test_crowding_list_filters_search_and_pagination(db_session) -> None:
     await _require_table(db_session)
     await _seed(db_session)
 
-    searched = await list_crowding(db_session, search="拥挤")
+    searched = await list_crowding(db_session, trade_date=DAY, search="拥挤")
     assert [item["sector_code"] for item in searched["items"]] == [SECTOR_A]
 
-    concept = await list_crowding(db_session, sector_type="concept")
+    concept = await list_crowding(db_session, trade_date=DAY, sector_type="concept")
     assert concept["items"] == []
 
-    page = await list_crowding(db_session, limit=1, offset=1)
+    page = await list_crowding(db_session, trade_date=DAY, limit=1, offset=1)
     assert [item["sector_code"] for item in page["items"]] == [SECTOR_B]
 
-    asc = await list_crowding(db_session, sort="pe", order="asc")
+    asc = await list_crowding(
+        db_session, trade_date=DAY, sort="pe", order="asc"
+    )
     assert [item["sector_code"] for item in asc["items"]][-1] == SECTOR_C
 
 
-async def test_crowding_detail_returns_history_and_definitions(db_session) -> None:
+async def test_crowding_detail_returns_current_snapshot_only(db_session) -> None:
     await _require_table(db_session)
     await _seed(db_session)
 
-    detail = await crowding_detail(db_session, SECTOR_A)
+    detail = await crowding_detail(db_session, SECTOR_A, trade_date=DAY)
     assert detail["sector"]["sector_code"] == SECTOR_A
-    assert detail["history"]["dates"] == [DAY.isoformat()]
-    assert detail["history"]["pe_median"] == [50.0]
+    assert detail["trade_date"] == DAY.isoformat()
+    assert "history" not in detail
     assert len(detail["definitions"]) == 6
     assert detail["stale"] is False
 
     with pytest.raises(NotFoundError):
-        await crowding_detail(db_session, "NOT_EXISTS")
+        await crowding_detail(db_session, "NOT_EXISTS", trade_date=DAY)
+
+
+async def test_crowding_is_current_only_and_does_not_fall_back(db_session) -> None:
+    """当前交易日没有快照时返回空，不回退到上一交易日。"""
+    await _require_table(db_session)
+    await _seed(db_session)
+
+    next_day = DAY + timedelta(days=1)
+    listing = await list_crowding(db_session, trade_date=next_day)
+    assert listing["trade_date"] == next_day.isoformat()
+    assert listing["count"] == 0
+    assert listing["items"] == []
+    assert listing["empty_reason"] == "current_not_ready"
+    assert listing["quality_warnings"]
+
+    with pytest.raises(NotFoundError):
+        await crowding_detail(db_session, SECTOR_A, trade_date=next_day)
+
+
+async def test_index_rows_do_not_hijack_industry_date(db_session) -> None:
+    """指数行只影响指数筛选，不能把行业视图带到没有行业快照的日期。"""
+    await _require_table(db_session)
+    await _seed(db_session)
+    next_day = DAY + timedelta(days=1)
+    index_row = _row(
+        "TST_INDEX", name="测试指数", crowding=88, level="偏热",
+        pe=18.0, pb=1.8, valid_pe=10, valid_pb=10,
+    )
+    index_row.sector_type = "index"
+    index_row.trade_date = next_day
+    db_session.add(index_row)
+    await db_session.flush()
+
+    industry = await list_crowding(
+        db_session, trade_date=next_day, sector_type="industry"
+    )
+    assert industry["count"] == 0
+    assert industry["empty_reason"] == "current_not_ready"
+
+    index_list = await list_crowding(
+        db_session, trade_date=next_day, sector_type="index"
+    )
+    assert [item["sector_code"] for item in index_list["items"]] == ["TST_INDEX"]
+
+    previous = await list_crowding(db_session, trade_date=DAY, sector_type="industry")
+    assert previous["count"] == 3
+
+
+async def test_crowding_list_and_detail_support_index(db_session) -> None:
+    """指数行与板块行同表展示，筛选与详情口径按 sector_type 切换。"""
+    await _require_table(db_session)
+    row = _row(
+        "TST_INDEX", name="测试指数", crowding=88, level="偏热",
+        pe=18.0, pb=1.8, valid_pe=10, valid_pb=10,
+    )
+    row.sector_type = "index"
+    db_session.add(row)
+    await db_session.flush()
+
+    listing = await list_crowding(
+        db_session, trade_date=DAY, sector_type="index"
+    )
+    assert [item["sector_code"] for item in listing["items"]] == ["TST_INDEX"]
+    assert listing["items"][0]["sector_type"] == "index"
+
+    industry = await list_crowding(
+        db_session, trade_date=DAY, sector_type="industry"
+    )
+    assert industry["items"] == []
+
+    detail = await crowding_detail(db_session, "TST_INDEX", trade_date=DAY)
+    assert detail["sector"]["sector_type"] == "index"
+    assert len(detail["definitions"]) == 6
+    assert detail["definitions"][1]["note"].startswith("指数成分股")

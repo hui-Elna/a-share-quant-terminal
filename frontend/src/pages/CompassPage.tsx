@@ -31,7 +31,7 @@ import {
 
 const TABS = [
   { key: 'today', label: '今日决策' },
-  { key: 'crowding', label: '板块拥挤度' },
+  { key: 'crowding', label: '板块与指数' },
   { key: 'scenarios', label: '情景卡' },
   { key: 'review', label: '复盘验证' },
   { key: 'rules', label: '规则与边界' },

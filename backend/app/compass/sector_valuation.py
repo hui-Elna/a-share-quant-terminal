@@ -49,6 +49,46 @@ def _f(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def weighted_average(
+    pairs: list[tuple[Any, Any]], min_samples: int = MIN_MEMBERS
+) -> float | None:
+    """按权重求均值；权重缺失/非正时退化为等权，有效样本不足返回 None。"""
+    values: list[tuple[float, float]] = []
+    for raw_value, raw_weight in pairs:
+        value = _f(raw_value)
+        if value is None:
+            continue
+        weight = _f(raw_weight)
+        if weight is None or weight <= 0:
+            weight = 1.0
+        values.append((value, weight))
+    if len(values) < min_samples:
+        return None
+    total = sum(weight for _, weight in values)
+    if total <= 0:
+        return None
+    return round(sum(value * weight for value, weight in values) / total, 4)
+
+
+def effective_turnover(stock: dict) -> float | None:
+    """换手率：优先原始字段；缺失时用 ``成交量×收盘价/流通市值`` 推导。
+
+    板块日线与部分个股快照不提供原始换手，但成交量与流通市值齐全；
+    该公式在原始换手有值样本上误差 <1e-4，可用于补齐而不伪造数据。
+    """
+    value = _f(stock.get("turnover_rate"))
+    if value is not None:
+        return value
+    volume = _f(stock.get("volume"))
+    close = _f(stock.get("close"))
+    float_cap = _f(stock.get("float_cap"))
+    if volume is None or close is None or float_cap is None:
+        return None
+    if volume <= 0 or close <= 0 or float_cap <= 0:
+        return None
+    return round(volume * close / float_cap * 100, 4)
+
+
 def _median(values: list[float]) -> float | None:
     if not values:
         return None
@@ -194,6 +234,10 @@ async def _load_stock_valuations(
             FactStockDaily.pe_ttm,
             FactStockDaily.pb,
             FactStockDaily.dv_ttm,
+            FactStockDaily.float_cap,
+            FactStockDaily.turnover_rate,
+            FactStockDaily.volume,
+            FactStockDaily.amount,
             FactStockDaily.is_suspended,
         ).where(and_(
             FactStockDaily.trade_date == trade_date,
@@ -206,9 +250,13 @@ async def _load_stock_valuations(
             "pe_ttm": pe,
             "pb": pb,
             "dv_ttm": dv,
+            "float_cap": float_cap,
+            "turnover_rate": turnover,
+            "volume": volume,
+            "amount": amount,
             "is_suspended": bool(suspended),
         }
-        for code, close, pe, pb, dv, suspended in rows
+        for code, close, pe, pb, dv, float_cap, turnover, volume, amount, suspended in rows
     }
 
 
@@ -346,6 +394,18 @@ async def compute_sector_valuation(
             skipped.append(code)
             continue
 
+        # 板块日线的成交额/换手可能缺失（同花顺日线不提供这些列），
+        # 用当日 SCD2 成分股聚合兜底，保证当前时点的拥挤度可计算。
+        member_amount = sum(
+            value for value in (
+                _f(stock.get("amount")) for stock in sector_stocks
+            ) if value is not None
+        )
+        member_turnover = weighted_average([
+            (effective_turnover(stock), stock.get("float_cap"))
+            for stock in sector_stocks
+        ])
+
         history = history_by_sector.get(code, [])
         closes = [
             (item["trade_date"], item["close"])
@@ -371,12 +431,19 @@ async def compute_sector_valuation(
                 turnover_values.append(item["turnover_rate"])
                 if item["trade_date"] == trade_date:
                     current_turnover = item["turnover_rate"]
-        if current_amount_share is None and market_amount and sector.amount:
-            current_amount_share = float(sector.amount) / market_amount
-            amount_share_values.append(current_amount_share)
-        if current_turnover is None and sector.turnover_rate is not None:
-            current_turnover = float(sector.turnover_rate)
-            turnover_values.append(current_turnover)
+        if current_amount_share is None and market_amount and market_amount > 0:
+            sector_amount = _f(sector.amount)
+            if sector_amount is None or sector_amount <= 0:
+                sector_amount = member_amount if member_amount > 0 else None
+            if sector_amount is not None:
+                current_amount_share = sector_amount / market_amount
+                amount_share_values.append(current_amount_share)
+        if current_turnover is None:
+            current_turnover = _f(sector.turnover_rate)
+            if current_turnover is None:
+                current_turnover = member_turnover
+            if current_turnover is not None:
+                turnover_values.append(current_turnover)
 
         inflow_values = [
             item["main_net_inflow"]
@@ -430,11 +497,13 @@ async def compute_sector_valuation(
             "amount_share_percentile": _percentile_rank(
                 amount_share_values, current_amount_share
             ),
+            "turnover_raw": current_turnover,
             "turnover_percentile": _percentile_rank(
                 turnover_values, current_turnover
             ),
             "ret20": ret20,
             "ret20_percentile": _percentile_rank(ret20_values, ret20),
+            "sentiment_raw": current_sentiment,
             "sentiment_percentile": _percentile_rank(
                 sentiment_values, current_sentiment
             ),
@@ -538,4 +607,6 @@ __all__ = [
     "aggregate_sector_valuation",
     "backfill_sector_valuation",
     "compute_sector_valuation",
+    "effective_turnover",
+    "weighted_average",
 ]

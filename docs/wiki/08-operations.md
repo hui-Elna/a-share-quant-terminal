@@ -191,7 +191,7 @@ python scripts/pipeline_cli.py demo       # 离线演示数据
 python scripts/pipeline_cli.py backtest a3 --start 2025-10-21 --end 2026-10-21
 ```
 
-支持任务名：`backfill / history_fast / moneyflow_history / valuation_fast / rebuild / snapshot / daily / all / features / scores / sector_scores / sector_snapshot / algos / report / calendar / universe / index / sector / sector_members / sector_fallback / moneyflow / valuation / margin / demo`。
+支持任务名：`backfill / history_fast / moneyflow_history / valuation_fast / rebuild / snapshot / daily / all / features / scores / sector_scores / sector_snapshot / sector_members / sector_valuation / index_members / index_crowding / algos / report / calendar / universe / index / sector / sector_fallback / moneyflow / valuation / margin / demo`。
 
 ---
 
@@ -237,6 +237,7 @@ python scripts/pipeline_cli.py backtest a3 --start 2025-10-21 --end 2026-10-21
 | 17:10 | 信号前瞻统计 | 重算最近 25 个交易日 |
 | 17:30 | 纸面组合 | 非交易日跳过；单组合失败隔离 |
 | 周日 11:30 | 板块成分周更 | `sector_members`，只处理目标池 |
+| 周日 11:45 | 指数成分周更 | `index_members`，覆盖 9 个宽基/策略指数（`INDEX_MEMBERS_WEEKLY=0` 关闭） |
 | 周日 12:00 | 个股资金流周更 | 全市场 `moneyflow`，`force=True` |
 | 02:00 | 历史补齐 | `backfill`，断点续传 |
 | 每 N 分钟 | 新闻采集 | `CRAWL_INTERVAL_MINUTES`，默认 60 |
@@ -253,6 +254,13 @@ python scripts/pipeline_cli.py backtest a3 --start 2025-10-21 --end 2026-10-21
 按 SCD2 当日有效成分聚合到 `fact_sector_valuation_daily`；该步骤失败不阻断温度、状态、
 日报与罗盘卡片。历史不足时用管理员回填：
 `POST /api/v1/compass/admin/backfill-crowding?start=2025-01-01`。
+
+紧随 `sector_valuation` 的 `index_crowding` 用同一张表写入 `sector_type='index'` 的指数行：
+成分股估值中位数、按自由流通市值加权的行业情绪/换手（原始换手缺失时由成交量与流通市值推导）、
+成交额占比与指数 20 日涨幅，分位与拥挤分口径和板块完全一致。指数成分由 `index_members` 周更维护，
+首次运行或缺失时 `index_crowding` 会自动自举；历史回填用 `pipeline_cli index_crowding --start --end`，
+但**回填只用于 250 日分位计算**，接口与页面只展示当前交易日，不回退历史快照。
+红利低波100（`930955`）日线优先由东财指数 K 线补齐，失败回退中证指数接口。
 
 板块即时快照（`sector_snapshot`）对同花顺即时资金流做 3 次指数退避重试；快照只更新
 `pct_chg/leading_stock/main_net_inflow`，不会覆盖日线源的 `up_count/down_count`。

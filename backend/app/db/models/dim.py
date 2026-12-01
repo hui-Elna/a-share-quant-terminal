@@ -87,6 +87,32 @@ class DimSectorMember(Base):
         return f"<DimSectorMember {self.sector_code}/{self.stock_code} {self.effective_from}>"
 
 
+class DimIndexMember(Base):
+    """指数成分表（SCD2 结构，首版保存当前快照并向前沿用）。
+
+    指数官方调样频率低；当前只采集最新成分，``effective_from`` 使用首次建仓日，
+    历史分位用当前成分回溯，存在幸存者偏差，指标说明中必须明确。
+    """
+
+    __tablename__ = "dim_index_member"
+
+    index_code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(6), primary_key=True)
+    effective_from: Mapped[date] = mapped_column(Date, primary_key=True)
+    effective_to: Mapped[date | None] = mapped_column(Date, index=True)
+
+    index_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), default="sina")
+
+    __table_args__ = (
+        Index("ix_dim_index_member_stock", "stock_code"),
+        Index("ix_dim_index_member_index", "index_code", "effective_from"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<DimIndexMember {self.index_code}/{self.stock_code} {self.effective_from}>"
+
+
 class DimStockFinancial(Base):
     """财报关键指标（估值因子的事实源，季度更新）。
 

@@ -73,7 +73,7 @@ async def today(
 async def crowding_list(
     db: DbDep,
     trade_date: Optional[date] = Query(None, description="交易日，默认最新估值日"),
-    sector_type: str = Query("all", pattern="^(all|industry|concept)$"),
+    sector_type: str = Query("all", pattern="^(all|industry|concept|index)$"),
     sort: str = Query(
         "crowding",
         pattern="^(crowding|pe|pb|dv|amount_share|ret20|sentiment|inflow)$",
@@ -83,7 +83,7 @@ async def crowding_list(
     offset: int = Query(0, ge=0),
     search: Optional[str] = Query(None, max_length=32),
 ) -> dict:
-    """板块拥挤度列表：覆盖目标池全部已采集板块，不依赖决策卡。"""
+    """板块与指数拥挤度列表：覆盖目标池全部已采集标的，不依赖决策卡。"""
     return await crowding_service.list_crowding(
         db,
         trade_date=trade_date,

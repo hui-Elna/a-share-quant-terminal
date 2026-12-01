@@ -26,6 +26,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.core.config import (
     CRAWL_INTERVAL_MINUTES,
+    INDEX_MEMBERS_WEEKLY,
     MONEYFLOW_FULL_WEEKLY,
     SECTOR_MEMBERS_WEEKLY,
     TIMEZONE,
@@ -206,6 +207,18 @@ async def run_sector_members_job(db) -> None:
     await run_task("sector_members", trade_date=latest, db=db)
 
 
+async def run_index_members_job(db) -> None:
+    """每周全量指数成分（持仓与拥挤度口径；SCD2）。"""
+    from app.ingest.calendar import latest_trade_date
+    from app.pipeline import run_task
+
+    latest = await latest_trade_date(db, on_or_before=date.today())
+    if latest is None:
+        logger.info("无可用交易日，跳过指数成分周更")
+        return
+    await run_task("index_members", trade_date=latest, db=db)
+
+
 async def run_moneyflow_job(db) -> None:
     """每周全市场个股资金流（每日只保留板块级资金流）。"""
     from app.ingest.calendar import latest_trade_date
@@ -324,6 +337,11 @@ def start_scheduler() -> AsyncIOScheduler:
                           args=["sector_members_weekly", run_sector_members_job],
                           id="sector_members_weekly", name="板块成分周更",
                           replace_existing=True, misfire_grace_time=_NIGHT_GRACE_SEC)
+    if INDEX_MEMBERS_WEEKLY:
+        scheduler.add_job(_with_lock, CronTrigger(day_of_week="sun", hour=11, minute=45, timezone=_TZ),
+                          args=["index_members_weekly", run_index_members_job],
+                          id="index_members_weekly", name="指数成分周更",
+                          replace_existing=True, misfire_grace_time=_NIGHT_GRACE_SEC)
     if MONEYFLOW_FULL_WEEKLY:
         scheduler.add_job(_with_lock, CronTrigger(day_of_week="sun", hour=12, minute=0, timezone=_TZ),
                           args=["moneyflow_weekly", run_moneyflow_job],
@@ -342,7 +360,8 @@ def start_scheduler() -> AsyncIOScheduler:
                 "15:36 盘后串行链路（数据→罗盘→推送）"
                 " / 盘后每 30 分钟巡检 / 16:10 起每 2 小时数据库备份"
                 " / 17:10 信号统计 / 17:30 纸面"
-                " / 17:40 罗盘复盘回填 / 周日 11:30 板块成分 / 周日 12:00 资金流"
+                " / 17:40 罗盘复盘回填 / 周日 11:30 板块成分 / 周日 11:45 指数成分"
+                " / 周日 12:00 资金流"
                 " / 02:00 补齐 / 每 %d 分钟新闻", CRAWL_INTERVAL_MINUTES)
     return scheduler
 
@@ -372,5 +391,5 @@ __all__ = ["start_scheduler", "stop_scheduler", "job_status",
            "run_daily_pipeline_job", "run_daily_chain_watchdog_job",
            "run_observation_algos", "run_signal_perf_job",
            "run_paper_job", "run_news_crawl_job", "run_backfill_job",
-           "run_sector_members_job", "run_moneyflow_job",
+           "run_sector_members_job", "run_index_members_job", "run_moneyflow_job",
            "run_backup_job", "run_compass_paper_backfill_job"]

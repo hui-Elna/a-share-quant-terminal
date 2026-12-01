@@ -24,6 +24,7 @@ const TYPE_OPTIONS = [
   ['all', '全部'],
   ['industry', '行业'],
   ['concept', '主题'],
+  ['index', '指数'],
 ] as const
 
 function SummaryChip({ label, value, tone }: { label: string; value: number; tone?: string }) {
@@ -44,7 +45,7 @@ export default function CrowdingView({
   onFocusHandled: () => void
 }) {
   const [search, setSearch] = useState('')
-  const [sectorType, setSectorType] = useState<'all' | 'industry' | 'concept'>('all')
+  const [sectorType, setSectorType] = useState<'all' | 'industry' | 'concept' | 'index'>('all')
   const [sortKey, setSortKey] = useState('crowding_score')
   const [order, setOrder] = useState<'asc' | 'desc'>('desc')
   const [extreme, setExtreme] = useState(false)
@@ -120,36 +121,43 @@ export default function CrowdingView({
 
   const data = query.data
   if (!data || data.items.length === 0) {
+    const emptyCopy = data?.empty_reason === 'no_trade_calendar'
+      ? '缺少交易日历与行情数据，请先完成数据初始化。'
+      : data?.empty_reason === 'current_not_ready'
+        ? '当前交易日尚未生成估值/拥挤度快照，请等待盘后任务完成；本页不回退展示往期数据。'
+        : '当前筛选下没有板块或指数。'
     return (
       <EmptyState
         className="mt-6"
-        title="暂无板块估值快照"
-        description={data?.empty_reason === 'no_sector_valuation'
-          ? '先运行 sector_valuation 任务，或调用管理员回填接口生成板块估值快照。'
-          : '当前筛选下没有板块。'}
+        title="当前交易日暂无拥挤度数据"
+        description={emptyCopy}
       />
     )
   }
 
   const summary = data.summary
   const freshness = data.freshness.find((item) => item.dataset === 'sector_valuation')
+  const indexFreshness = data.freshness.find((item) => item.dataset === 'index_crowding')
 
   return (
     <section className="py-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-5">
         <div>
-          <div className="eyebrow">全板块 · 与今日结论无关</div>
-          <h2 className="mt-2 text-[28px] font-semibold tracking-[-0.02em]">板块拥挤度</h2>
+          <div className="eyebrow">全板块与指数 · 与今日结论无关</div>
+          <h2 className="mt-2 text-[28px] font-semibold tracking-[-0.02em]">板块与指数拥挤度</h2>
           <p className="mt-2 max-w-2xl text-[12px] leading-6 text-muted-foreground">
-            估值位置与交易热度，覆盖目标池全部已采集板块；不管今日是否入选，都展示。
-            拥挤分只看交易热度，估值位置单独展示。
+            仅展示当前交易日的估值位置与交易热度，覆盖目标池全部已采集板块与主流宽基/策略指数；
+            当日快照未就绪时返回空，不回退往期数据。拥挤分只看交易热度，估值位置单独展示。
           </p>
         </div>
         <div className="text-right text-[10px] leading-5 text-muted-foreground">
           <div>数据日期 <b className="font-mono text-foreground">{data.trade_date ?? '—'}</b></div>
-          <div>覆盖 {data.count} 个板块</div>
+          <div>覆盖 {data.count} 个标的</div>
           {freshness && (
             <div>估值任务 {freshness.status}{freshness.last_trade_date ? ` · ${freshness.last_trade_date}` : ''}</div>
+          )}
+          {indexFreshness && (
+            <div>指数任务 {indexFreshness.status}{indexFreshness.last_trade_date ? ` · ${indexFreshness.last_trade_date}` : ''}</div>
           )}
         </div>
       </div>
@@ -169,7 +177,7 @@ export default function CrowdingView({
 
       {(data.stale || data.quality_warnings.length > 0) && (
         <div className="mt-3 border-l-2 border-warning bg-warning/5 px-3 py-2 text-[10px] leading-5 text-warning">
-          {data.stale && <div>板块估值数据落后最新交易日，请检查 sector_valuation 任务。</div>}
+          {data.stale && <div>板块/指数估值数据落后最新交易日，请检查 sector_valuation / index_crowding 任务。</div>}
           {data.quality_warnings.map((warning) => (
             <div key={warning}>{warning}</div>
           ))}

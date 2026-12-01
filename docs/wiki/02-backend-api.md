@@ -301,8 +301,8 @@ api_router.include_router(compass.router)
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/compass/today` | 当日决策卡 + 预算瀑布 + 预算历史 + 候选 + T+1 校验 |
-| GET | `/api/v1/compass/crowding` | 板块拥挤度列表（不依赖决策卡） |
-| GET | `/api/v1/compass/crowding/{sector_code}` | 单板块估值/拥挤历史与口径 |
+| GET | `/api/v1/compass/crowding` | 当前交易日板块与指数拥挤度列表（不回退往期，`sector_type=index` 可单筛） |
+| GET | `/api/v1/compass/crowding/{sector_code}` | 当前交易日单标的估值与拥挤快照及口径（无历史序列） |
 | GET | `/api/v1/compass/cards` | 历史卡片摘要 |
 | GET | `/api/v1/compass/cards/{card_id}` | 卡片详情（按 tier 脱敏） |
 | GET | `/api/v1/compass/scenarios` | 六张情景卡与触发状态 |
@@ -315,7 +315,7 @@ api_router.include_router(compass.router)
 | POST | `/api/v1/compass/admin/check/{card_id}` | 执行 T+1 校验（管理员） |
 | POST | `/api/v1/compass/admin/push/{card_id}` | 企业微信推送（管理员） |
 | POST | `/api/v1/compass/admin/backfill-paper` | 纸面组合聚合回填（管理员） |
-| POST | `/api/v1/compass/admin/backfill-crowding` | 板块估值/拥挤快照区间回填（管理员） |
+| POST | `/api/v1/compass/admin/backfill-crowding` | 板块估值/拥挤快照区间回填（管理员；指数用 `index_crowding` 任务） |
 | POST | `/api/v1/compass/admin/etf-sync` | ETF 同步与板块映射（管理员） |
 | GET | `/api/v1/compass/admin/etf-coverage` | 映射覆盖率与缺失板块（管理员） |
 | POST | `/api/v1/compass/admin/failure` | 追加失效记录（管理员） |

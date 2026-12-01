@@ -33,6 +33,7 @@ DEFAULT_DAILY_STEPS = (
     *(() if config.SECTOR_MEMBERS_WEEKLY else ("sector_members",)),
     "snapshot", "moneyflow", "sector_agg", "margin",
     "valuation", "features", "scores", "sector_scores", "sector_valuation",
+    "index_crowding",
     "macro_rates",
     "market_factors", "temperature", "regime", "report", "algos", "signal_perf",
 )
@@ -66,6 +67,8 @@ TASK_DATASET = {
     "moneyflow": "moneyflow",
     "valuation": "valuation",
     "sector_valuation": "sector_valuation",
+    "index_members": "index_members",
+    "index_crowding": "index_crowding",
     "sector_agg": "sector_metrics",
     "margin": "margin",
     "features": "stock_features",
@@ -283,7 +286,8 @@ async def run_task(
                     db, dataset, rows=rows,
                     coverage=coverage,
                     anomalies=int(stats.get("anomalies") or 0),
-                    trade_date=trade_date,
+                    # 区间回填没有单日 trade_date 时，以区间终点作为最新覆盖日
+                    trade_date=trade_date or end,
                     detail=detail,
                 )
             else:
@@ -442,6 +446,20 @@ async def _dispatch(
             return await backfill_sector_valuation(start, end or resolved, db)
         return await compute_sector_valuation(resolved, db)
 
+    if task == "index_members":
+        # 指数成分：当前快照写 SCD2，周更；单个指数失败不影响其他指数
+        from app.compass.index_crowding import collect_index_members
+        return await collect_index_members(resolved, db)
+
+    if task == "index_crowding":
+        # 指数拥挤度：成分股估值/情绪/换手 + 指数收盘价，写统一估值表
+        from app.compass.index_crowding import (
+            backfill_index_crowding, compute_index_crowding,
+        )
+        if start is not None:
+            return await backfill_index_crowding(start, end or resolved, db)
+        return await compute_index_crowding(resolved, db)
+
     if task == "moneyflow":
         if start is not None:
             # 指定区间即重建历史资金流（东财排行只有当日快照）
@@ -546,7 +564,10 @@ async def _dispatch(
 # ============================================================
 
 #: 补跑时允许“已新鲜则跳过”的高成本任务；行情快照等便宜任务不在此列。
-_FRESH_SKIP_TASKS = {"valuation", "sector", "sector_members", "moneyflow"}
+_FRESH_SKIP_TASKS = {
+    "valuation", "sector", "sector_members", "moneyflow",
+    "index_members", "index_crowding",
+}
 
 
 async def _dataset_fresh(db: AsyncSession, dataset: str, trade_date: date) -> bool:

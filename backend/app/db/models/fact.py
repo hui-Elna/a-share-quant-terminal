@@ -180,9 +180,11 @@ class FactSectorValuationDaily(Base):
 
     amount_share: Mapped[float | None] = mapped_column(Numeric(8, 6))
     amount_share_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    turnover_raw: Mapped[float | None] = mapped_column(Numeric(10, 4))
     turnover_percentile: Mapped[int | None] = mapped_column(SmallInteger)
     ret20: Mapped[float | None] = mapped_column(Numeric(10, 4))
     ret20_percentile: Mapped[int | None] = mapped_column(SmallInteger)
+    sentiment_raw: Mapped[float | None] = mapped_column(Numeric(6, 2))
     sentiment_percentile: Mapped[int | None] = mapped_column(SmallInteger)
 
     crowding_score: Mapped[int | None] = mapped_column(SmallInteger)

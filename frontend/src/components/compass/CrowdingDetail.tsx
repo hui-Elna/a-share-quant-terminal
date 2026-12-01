@@ -1,24 +1,11 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import {
-  CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts'
-import {
-  fetchCompassCrowdingDetail, type CompassCrowdingDetail,
+  fetchCompassCrowdingDetail,
 } from '../../api/compass'
 import { formatYi } from '../../lib/compass'
-import { cn } from '../../lib/utils'
 import { ErrorState, SkeletonCard } from '../StateViews'
-
-type MetricKey = 'pe_median' | 'pb_median' | 'crowding_score'
-
-const METRIC_LABELS: Record<MetricKey, string> = {
-  pe_median: 'PE 中位',
-  pb_median: 'PB 中位',
-  crowding_score: '拥挤分',
-}
 
 function n(value: number | null | undefined, digits = 1, suffix = ''): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
@@ -54,13 +41,6 @@ function SectionTitle({ title, hint }: { title: string; hint?: string }) {
   )
 }
 
-function historyChart(detail: CompassCrowdingDetail, metric: MetricKey) {
-  return detail.history.dates.map((date, index) => ({
-    date,
-    value: detail.history[metric][index],
-  }))
-}
-
 export default function CrowdingDetail({
   sectorCode,
   onClose,
@@ -68,7 +48,6 @@ export default function CrowdingDetail({
   sectorCode: string | null
   onClose: () => void
 }) {
-  const [metric, setMetric] = useState<MetricKey>('pe_median')
   const query = useQuery({
     queryKey: ['compass', 'crowding', 'detail', sectorCode],
     queryFn: () => fetchCompassCrowdingDetail(sectorCode as string),
@@ -76,6 +55,8 @@ export default function CrowdingDetail({
     staleTime: 60_000,
   })
   const detail = query.data
+  const isIndex = detail?.sector.sector_type === 'index'
+  const scope = isIndex ? '指数' : '行业'
 
   return (
     <AnimatePresence>
@@ -95,18 +76,17 @@ export default function CrowdingDetail({
             exit={{ x: '100%' }}
             transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
             role="dialog"
-            aria-label="板块拥挤度详情"
+            aria-label={isIndex ? '指数拥挤度详情' : '板块拥挤度详情'}
           >
             <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
               <div>
-                <div className="eyebrow">板块拥挤度 · 估值位置</div>
+                <div className="eyebrow">{isIndex ? '指数拥挤度 · 估值位置' : '板块拥挤度 · 估值位置'}</div>
                 <h3 className="mt-2 text-[22px] font-semibold tracking-[-0.02em]">
                   {detail?.sector.sector_name ?? sectorCode}
                 </h3>
                 <div className="mt-1 font-mono text-[10px] text-muted-foreground">
                   {sectorCode}
                   {detail && ` · ${detail.trade_date}`}
-                  {detail?.stale && <span className="ml-2 text-warning">数据落后最新交易日</span>}
                 </div>
               </div>
               <button
@@ -135,11 +115,11 @@ export default function CrowdingDetail({
                   <SectionTitle title="估值" hint="中位数为当日有效成分聚合" />
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <Metric label="PE 中位" value={n(detail.sector.pe_median)} sub={`P25 ${n(detail.sector.pe_p25)} / P75 ${n(detail.sector.pe_p75)}`} />
-                    <Metric label="PE 历史分位" value={p(detail.sector.pe_percentile)} sub="行业内 250 日" />
-                    <Metric label="PE 横截面分位" value={p(detail.sector.pe_cross_percentile)} sub="全行业当日" />
+                    <Metric label="PE 历史分位" value={p(detail.sector.pe_percentile)} sub={`${scope}内 250 日`} />
+                    <Metric label="PE 横截面分位" value={p(detail.sector.pe_cross_percentile)} sub={isIndex ? '指数池当日' : '全行业当日'} />
                     <Metric label="PB 中位" value={n(detail.sector.pb_median)} sub={`P25 ${n(detail.sector.pb_p25)} / P75 ${n(detail.sector.pb_p75)}`} />
-                    <Metric label="PB 历史分位" value={p(detail.sector.pb_percentile)} sub="行业内 250 日" />
-                    <Metric label="PB 横截面分位" value={p(detail.sector.pb_cross_percentile)} sub="全行业当日" />
+                    <Metric label="PB 历史分位" value={p(detail.sector.pb_percentile)} sub={`${scope}内 250 日`} />
+                    <Metric label="PB 横截面分位" value={p(detail.sector.pb_cross_percentile)} sub={isIndex ? '指数池当日' : '全行业当日'} />
                     <Metric label="股息率中位" value={n(detail.sector.dv_median, 2, '%')} sub={`分位 ${p(detail.sector.dv_percentile)}`} />
                     <Metric label="亏损股占比" value={r(detail.sector.loss_ratio)} sub="PE<=0 / 有 PE 数据" />
                     <Metric label="有效样本" value={`${detail.sector.valid_pe_count}/${detail.sector.member_count}`} sub={`PB ${detail.sector.valid_pb_count}/${detail.sector.member_count}`} />
@@ -173,51 +153,10 @@ export default function CrowdingDetail({
                     </div>
                   ) : (
                     <p className="border border-dashed border-border px-3 py-3 text-[11px] text-muted-foreground">
-                      暂无主映射 ETF，该板块不能直接通过 ETF 执行。
+                      {isIndex
+                        ? '指数无主映射 ETF，可通过跟踪该指数的场内 ETF 执行。'
+                        : '暂无主映射 ETF，该板块不能直接通过 ETF 执行。'}
                     </p>
-                  )}
-                </div>
-
-                <div className="mt-6">
-                  <div className="flex items-center justify-between gap-3">
-                    <SectionTitle title="历史" hint="最近 250 个交易日" />
-                    <div className="flex border border-border">
-                      {(Object.keys(METRIC_LABELS) as MetricKey[]).map((key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setMetric(key)}
-                          className={cn(
-                            'border-r border-border px-2 py-1 text-[10px] last:border-r-0',
-                            metric === key
-                              ? 'bg-primary text-primary-foreground'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          {METRIC_LABELS[key]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {detail.history.dates.length < 2 ? (
-                    <p className="border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">
-                      历史样本不足 2 个交易日，暂不绘制曲线。
-                    </p>
-                  ) : (
-                    <div className="h-[190px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={historyChart(detail, metric)} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                          <CartesianGrid stroke="var(--color-grid)" strokeDasharray="2 4" vertical={false} />
-                          <XAxis dataKey="date" tick={{ fontSize: 9, fill: 'var(--color-muted-foreground)' }} tickLine={false} axisLine={false} minTickGap={30} />
-                          <YAxis tick={{ fontSize: 9, fill: 'var(--color-muted-foreground)' }} tickLine={false} axisLine={false} domain={['auto', 'auto']} />
-                          <Tooltip
-                            contentStyle={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', fontSize: 11 }}
-                            labelStyle={{ color: 'var(--color-muted-foreground)' }}
-                          />
-                          <Line type="monotone" dataKey="value" name={METRIC_LABELS[metric]} stroke="var(--color-brass)" strokeWidth={1.6} dot={false} />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
                   )}
                 </div>
 
@@ -231,7 +170,7 @@ export default function CrowdingDetail({
                     ))}
                   </ul>
                   <p className="mt-3 text-[10px] leading-5 text-muted-foreground">
-                    板块估值为成分股聚合结果，不构成个股推荐或买卖建议。
+                    板块与指数估值均为成分股聚合结果，不构成个股推荐或买卖建议。
                   </p>
                 </div>
               </>

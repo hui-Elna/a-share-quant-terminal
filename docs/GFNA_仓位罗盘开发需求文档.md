@@ -1332,18 +1332,25 @@ npm run dev -- --mode demo --port 5180 --strictPort
 - 新增 `/compass` 第五个 Tab「板块拥挤度」，覆盖目标池全部已采集板块，**不依赖决策卡**。
 - 估值：个股 `pe_ttm / pb / dv_ttm` 按 SCD2 当日有效成分聚合；PE/PB 只取正值，股息率含 0；
   PE/PB 有效样本 <5 时为 `NULL`；估值分位窗口 250 个交易日，样本 <60 为 `NULL`。
+- 成交额/换手兜底：板块日线未提供 `amount`/`turnover_rate` 时，当日值改用 SCD2 成分股
+  `amount` 合计与 `成交量×收盘价/流通市值` 按自由流通市值加权的换手，避免当前快照因源字段缺失
+  而整列变空；分位窗口、权重与阈值不变。
 - 拥挤分：情绪分位 / 成交额占比分位 / 换手率分位 / 20 日涨幅分位，权重 0.30/0.30/0.20/0.20；
   可用项 <2 时为 `NULL`；估值不进入拥挤分。
 - 展示：中位 PE/PB/股息率、P25/P75、历史分位、横截面分位、亏损股占比、成交占比、
-  换手、20 日涨幅、主力净流入、ETF 溢价与样本数；详情抽屉含最近 250 日历史。
+  换手、20 日涨幅、主力净流入、ETF 溢价与样本数；详情抽屉只展示当前交易日快照，
+  自 2026-12-01 起不再加载或绘制 250 日历史曲线。
+- 列表面板只取当前交易日：当日快照未生成时返回空列表并提示，不回退往期交易日。
 - **v1 估值只展示，不参与预算扣减**；后续若要参与，需新增规则版本并回测校准。
 
 ### 16.3 接口与数据表
 
 - 新表 `fact_sector_valuation_daily`，主键 `(trade_date, sector_code)`；迁移
   `alembic/versions/20261130_0021_sector_valuation.py`（幂等）。
+- 指数拥挤度新表 `dim_index_member`（SCD2）与估值表原始字段 `turnover_raw/sentiment_raw`；
+  迁移 `alembic/versions/20261201_0022_index_crowding.py`（幂等）。
 - `GET /api/v1/compass/crowding`：列表，支持 `sector_type / sort / order / limit / offset / search`；
-  无当日数据时回退最近有数据日并带 `stale=true`。
+  只返回当前交易日快照；无当日数据返回空列表并带 `empty_reason=current_not_ready`，不回退往期。
 - `GET /api/v1/compass/crowding/{sector_code}`：单板块详情与历史。
 - `POST /api/v1/compass/admin/backfill-crowding?start=&end=`：区间回填。
 - `/api/v1/compass/today` 追加 `budget.breakdown`、`budget.prev_exec_cap`、`budget.delta`、
@@ -1375,3 +1382,35 @@ npm run dev -- --mode demo --port 5180 --strictPort
   新卡 `supersedes_id` 记录旧卡 ID；常规链路禁止使用。
 - 已知边界：同花顺即时源不能回溯历史资金流，历史日期的 `main_net_inflow` 可能为空；
   该缺口不影响当日链路，也不做伪造回填。
+
+### 16.7 指数类标的拥挤度（2026-12-01）
+
+- **统计范围（9 个）**：沪深300 `sh000300`、中证500 `sh000905`、上证指数 `sh000001`、
+  创业板指 `sz399006`、科创50 `sh000688`、中证红利 `sh000922`、创业板50 `sz399673`、
+  红利低波50 `H30269`、红利低波100 `930955`。指数池常量 `INDEX_CROWDING_MAP`。
+- **成分**：`ak.index_stock_cons(symbol=<裸代码>)` 采集当前成分并写入 `dim_index_member`（SCD2）；
+  新浪不可用时回退中证官网 `index_stock_cons_csindex`（红利低波100 走该通道）。
+  首次建仓 `effective_from=2000-01-01`，后续新增按采集日；调出写 `effective_to`；周日 11:45 全量周更，
+  每日计算前若发现指数无有效成分则自动自举一次。
+- **估值**：与板块完全一致，成分股 `pe_ttm / pb / dv_ttm` 的算术中位数；PE/PB 只取正值，股息率含 0，
+  有效样本 <5 为 `NULL`。
+- **情绪**：成分股所属行业板块的 `sector_score.sentiment_score` 按 `float_cap` 加权（与板块情绪同源）；
+  个股 `fact_stock_score_daily.sentiment_score` 当前为常量 5.0，不直接参与指数情绪。
+  权重缺失或非正退化为等权，有效样本 <5 为 `NULL`。
+- **换手**：成分股 `turnover_rate` 按 `float_cap` 加权；原始换手缺失时用
+  `成交量 × 收盘价 / 流通市值` 推导（沪市历史行情大量缺原始换手）。
+- **成交占比**：成分股 `amount` 合计 / `fact_market_daily.amount`。
+- **20 日涨幅**：`market_indices.close` 的 20 个交易日涨幅。
+- **分位与拥挤分**：250 个交易日窗口，有效样本 <60 为 `NULL`；权重 0.30/0.30/0.20/0.20；
+  ≥90 过热、≥80 偏热、≥30 正常、否则偏冷。指数间 PE/PB 横截面分位只在本指数池内计算（9 个样本）。
+- **存储与展示**：与板块共用 `fact_sector_valuation_daily`，`sector_type='index'`；
+  `/compass/crowding` 只返回当前交易日，默认同时展示板块与指数，`sector_type=index` 可单独筛选；
+  详情按 `sector_type` 返回指数口径说明，不返回历史序列。指数行不提供主力净流入与 ETF 映射，
+  对应列为空；「今日」列显示「—」。
+- **更新机制**：每日盘后链路 `DEFAULT_DAILY_STEPS` 在 `sector_valuation` 后执行 `index_crowding`；
+  历史补跑 `DAY_STEPS` 同样包含；管理端/CLI 支持 `index_members`、`index_crowding --start/--end` 回填。
+  930955 日线优先用东财指数 K 线补齐，失败回退中证指数接口（首次自动回看 400 天）。
+- **数据校验**：指数必须存在当日 `market_indices` 行；成分有效样本 <5 跳过该指数；所有缺失值一律 `NULL`
+  不补 0；重复执行按 `(trade_date, sector_code)` 幂等 upsert；单个指数采集失败不影响其他指数。
+- **已知边界**：首版只保存当前成分并向前沿用，历史分位使用当前成分回溯，存在幸存者偏差；
+  指数官方调样后历史成分不会还原。成分源优先中证官网，新浪兜底；红利低波100 成分与日线走中证/东财通道。

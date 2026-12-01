@@ -237,16 +237,6 @@ export interface CompassCrowdingResponse {
   empty_reason?: string
 }
 
-export interface CompassCrowdingHistory {
-  dates: string[]
-  pe_median: (number | null)[]
-  pb_median: (number | null)[]
-  dv_median: (number | null)[]
-  crowding_score: (number | null)[]
-  sentiment_percentile: (number | null)[]
-  amount_share: (number | null)[]
-}
-
 export interface CompassCrowdingDefinition {
   key: string
   label: string
@@ -257,7 +247,6 @@ export interface CompassCrowdingDetail {
   trade_date: string
   stale?: boolean
   sector: CompassCrowdingItem
-  history: CompassCrowdingHistory
   definitions: CompassCrowdingDefinition[]
   freshness: CompassFreshnessItem[]
 }
@@ -269,6 +258,15 @@ export const CROWDING_DEFINITIONS: CompassCrowdingDefinition[] = [
   { key: 'pe_percentile', label: 'PE 历史分位', note: '行业内最近 250 个交易日，样本 <60 显示为空' },
   { key: 'pe_cross_percentile', label: 'PE 横截面分位', note: '当日全部板块之间的相对位置' },
   { key: 'crowding_score', label: '交易拥挤分', note: '情绪/成交占比/换手/20日涨幅加权，不含估值' },
+]
+
+export const INDEX_CROWDING_DEFINITIONS: CompassCrowdingDefinition[] = [
+  { key: 'pe_median', label: '中位 PE_TTM', note: '指数成分股 PE>0 的算术中位数，口径与板块一致' },
+  { key: 'pb_median', label: '中位 PB', note: '指数成分股 PB>0 的算术中位数' },
+  { key: 'dv_median', label: '中位股息率', note: '含 0 股息成分；越高通常越便宜' },
+  { key: 'pe_percentile', label: 'PE 历史分位', note: '指数自身最近 250 个交易日，样本 <60 显示为空' },
+  { key: 'pe_cross_percentile', label: 'PE 横截面分位', note: '当日指数池内部相对位置' },
+  { key: 'crowding_score', label: '交易拥挤分', note: '情绪/成交占比/换手/20日涨幅加权，阈值同板块' },
 ]
 
 function tierHeaders(tier: CompassTier): Record<string, string> | undefined {
@@ -327,16 +325,9 @@ export async function fetchCompassCrowdingDetail(
       trade_date: data.trade_date ?? '',
       stale: false,
       sector,
-      history: {
-        dates: [],
-        pe_median: [],
-        pb_median: [],
-        dv_median: [],
-        crowding_score: [],
-        sentiment_percentile: [],
-        amount_share: [],
-      },
-      definitions: CROWDING_DEFINITIONS,
+      definitions: sector.sector_type === 'index'
+        ? INDEX_CROWDING_DEFINITIONS
+        : CROWDING_DEFINITIONS,
       freshness: data.freshness,
     }
   }

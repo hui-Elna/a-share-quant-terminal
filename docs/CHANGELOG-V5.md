@@ -6,6 +6,42 @@
 
 ---
 
+## 0. 修复：拥挤度仅展示当前交易日（2026-12-01）
+
+| 变更 | 范围 |
+|---|---|
+| 根因：列表默认取 `fact_sector_valuation_daily` 全表 `max(trade_date)`，板块行与指数行混用同一日期；当指数快照先于板块快照写入（或板块任务延迟/失败）时，`sector_type=industry` 会解析到只有指数行的日期并返回空列表；详情还用 `trade_date <=` 回退到往期 | `backend/app/compass/crowding.py` |
+| 根因：当日 `fact_sector_daily.amount` 为空（同花顺日线不提供成交额/换手），且 `turnover_rate` 历史从未落库，导致 `amount_share`/`turnover` 分位为空；叠加情绪样本 <60，拥挤分只剩 1 个可用项而全部变成“样本不足” | `backend/app/compass/sector_valuation.py` |
+| 修复：板块成交额缺失时用当日 SCD2 成分股成交额合计兜底，换手缺失时用成分股 `成交量×收盘价/流通市值` 按自由流通市值加权兜底；权重、分位窗口与阈值不变 | `backend/app/compass/sector_valuation.py` |
+| 修复：新增 `current_trade_date`（交易日历最近开市日，非交易日沿用最近交易日）作为唯一展示日；列表/详情只按该日精确查询，无当日快照返回 `empty_reason=current_not_ready`，不回退往期 | `backend/app/compass/crowding.py` |
+| 详情接口移除最近 250 日历史序列；前端详情抽屉移除历史曲线与指标切换，只保留当前快照、ETF 与口径说明 | `backend/app/compass/crowding.py`、`frontend/src/components/compass/CrowdingDetail.tsx`、`frontend/src/api/compass.ts` |
+| 空态明确提示“当前交易日尚未生成，等待盘后任务；本页不回退往期”；README/API 契约/DRD/wiki 同步当前时点口径 | 前端与文档 |
+
+验证：`pytest tests/integration/test_compass_crowding_api.py` 6 passed（含“当前日无快照不回退”
+“指数行不劫持行业日期”）；`tests/test_sector_valuation.py` 与 `tests/test_index_crowding.py` 16 passed；
+真实库重算 2026-12-01：53 个行业全部恢复拥挤分（16 偏冷 / 35 正常 / 2 偏热），
+`amount_share` 与 `amount_share_percentile` 覆盖率 53/53；`npm run build` 通过。
+
+---
+
+## 0. 指数类标的拥挤度（2026-12-01）
+
+| 变更 | 范围 |
+|---|---|
+| 新增指数拥挤度目标池（9 个）：沪深300、中证500、上证指数、创业板指、科创50、中证红利、创业板50、红利低波50/100 | `backend/app/compass/index_crowding.py` |
+| 新增指数成分 SCD2 表 `dim_index_member`；周日 11:45 全量周更，计算前缺失自动自举 | `backend/app/db/models/dim.py`、`worker.py`、迁移 `0022_index_crowding` |
+| 指数拥挤度与板块同表同口径：估值中位数、自由流通市值加权的行业情绪/换手、成交额占比、指数 20 日涨幅、250 日分位与 0.30/0.30/0.20/0.20 拥挤分；原始换手缺失时按成交量与流通市值推导 | `backend/app/compass/index_crowding.py`、`fact_sector_valuation_daily` 新增 `turnover_raw/sentiment_raw` |
+| 每日盘后链路、历史补跑与管理端/CLI 接入 `index_members` / `index_crowding`；930955 日线自动补齐 | `backend/app/pipeline.py`、`catch_up.py`、`worker.py` |
+| `/compass/crowding` 支持 `sector_type=index`；详情按板块/指数返回各自口径说明；前端新增指数筛选、行标识与详情文案 | `backend/app/compass/crowding.py`、`api/v1/compass.py`、`frontend/src/components/compass/*` |
+| 演示快照加入 6 个指数行；指标说明写入 DRD §16.7、API 契约与 wiki | `frontend/public/demo/compass_crowding.json`、`docs/*` |
+
+验证：新增纯函数 5 项、DB 集成 3 项、API 集成 1 项；默认后端全量 790 passed / 82 skipped，
+`GFNA_TEST_DB=1` 集成 46 passed；真实库迁移 0022 后采集 9 个指数 3478 条有效成分记录，
+回填 2025-12-01~2026-11-30 共 2178 行，`/compass/crowding` 返回 53 个行业 + 9 个指数，
+指数行与板块行字段结构一致。
+
+---
+
 ## 0. 板块数据链路与复盘回填修复（2026-11-30）
 
 | 变更 | 范围 |

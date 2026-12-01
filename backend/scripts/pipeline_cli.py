@@ -15,6 +15,9 @@
     python scripts/pipeline_cli.py features          # 计算技术指标
     python scripts/pipeline_cli.py scores            # 个股因子评分
     python scripts/pipeline_cli.py sector_scores     # 板块三面评分
+    python scripts/pipeline_cli.py sector_valuation  # 板块估值/拥挤度快照
+    python scripts/pipeline_cli.py index_members     # 指数成分（9 个宽基/策略指数）
+    python scripts/pipeline_cli.py index_crowding --start 2025-12-01 --end 2026-11-30  # 指数拥挤度回填
     python scripts/pipeline_cli.py algos             # 跑全部启用策略（A3/A4/C1/C2/C3/C6）
     python scripts/pipeline_cli.py report            # 生成 AI 日报
     python scripts/pipeline_cli.py daily             # 全链路（等价 admin/ingest/all）
@@ -138,6 +141,7 @@ def main() -> int:
                      "rebuild", "snapshot", "daily", "all", "features", "scores",
                      "sector_scores", "algos", "report", "calendar", "universe",
                      "index", "sector", "sector_snapshot", "sector_members",
+                     "sector_valuation", "index_members", "index_crowding",
                      "sector_fallback", "moneyflow", "valuation", "margin", "demo"}:
         return asyncio.run(_run_task(args))
 

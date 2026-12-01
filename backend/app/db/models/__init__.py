@@ -5,7 +5,7 @@ ORM 模型聚合导出
 因此这里必须**显式**导入所有模型（顺序无关，但不能漏）。
 """
 from app.db.models.dim import (
-    DimSectorMember, DimStock, DimStockDividend, DimStockFinancial,
+    DimIndexMember, DimSectorMember, DimStock, DimStockDividend, DimStockFinancial,
 )
 from app.db.models.compass import (
     CompassPushLog, DimEtfSectorMap, FactDecisionCard, FactDecisionCheck, FactEtfDaily,
@@ -31,7 +31,8 @@ __all__ = [
     # 新闻
     "NewsSource", "NewsArticle", "CrawlLog",
     # 维度
-    "DimStock", "DimSectorMember", "DimStockFinancial", "DimStockDividend",
+    "DimStock", "DimSectorMember", "DimIndexMember", "DimStockFinancial",
+    "DimStockDividend",
     # 事实
     "FactStockDaily", "FactSectorDaily", "FactSectorValuationDaily",
     "FactFeatureDaily", "FactStockScoreDaily",

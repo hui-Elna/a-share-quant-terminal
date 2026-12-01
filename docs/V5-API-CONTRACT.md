@@ -889,8 +889,8 @@ POST `/api/v1/paper/portfolio/{algo_code}/sync` → `202` 语义（HTTP 200）�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/compass/today?trade_date=` | 当日决策卡 + 仪表盘 + 候选池 + T+1 校验条；无卡返回 409 `DATA_NOT_READY` |
-| GET | `/api/v1/compass/crowding?trade_date=&sector_type=&sort=&order=&limit=&offset=&search=` | 板块拥挤度列表；不依赖决策卡，无数据返回 200 空列表 |
-| GET | `/api/v1/compass/crowding/{sector_code}?trade_date=` | 单板块估值/拥挤详情与最近 250 个交易日历史；不存在 404 |
+| GET | `/api/v1/compass/crowding?trade_date=&sector_type=&sort=&order=&limit=&offset=&search=` | 当前交易日板块与指数拥挤度列表；不回退往期数据 |
+| GET | `/api/v1/compass/crowding/{sector_code}?trade_date=` | 当前交易日单标的估值与拥挤快照；不返回历史序列 |
 | GET | `/api/v1/compass/cards?limit=&offset=` | 历史卡片摘要；免费版最多 7 条 |
 | GET | `/api/v1/compass/cards/{card_id}` | 卡片详情；不存在 404 |
 | GET | `/api/v1/compass/scenarios?trade_date=` | 六张情景卡与当前状态、`action_priority` |
@@ -1044,9 +1044,9 @@ upsert `fact_paper_portfolio`。`review` 追加：
 | 管理密钥缺失/错误 | 403 | `BAD_REQUEST` | `ADMIN_AUTH` |
 | ETF 主映射冲突 | 422 | `INVALID_PARAM` | `MULTIPLE_PRIMARY_ETF` |
 
-### 9.8 板块拥挤度（V10 追加）
+### 9.8 板块与指数拥挤度（V10 追加，V10.1 扩展指数）
 
-`GET /api/v1/compass/crowding` 查询参数：`trade_date`、`sector_type=all|industry|concept`、
+`GET /api/v1/compass/crowding` 查询参数：`trade_date`、`sector_type=all|industry|concept|index`、
 `sort=crowding|pe|pb|dv|amount_share|ret20|sentiment|inflow`、`order=asc|desc`、
 `limit=1..200`、`offset`、`search<=32`。
 
@@ -1077,16 +1077,25 @@ upsert `fact_paper_portfolio`。`review` 追加：
 
 口径：
 
+- **仅当前交易日**：默认展示日取最近一个已开市交易日（非交易日沿用最近交易日），
+  只查询该日快照；当日快照未生成时返回 200 空列表并带 `empty_reason="current_not_ready"`，
+  **不回退到往期交易日**。显式传 `trade_date` 时也按该日精确查询。
 - 数据只读 `fact_sector_valuation_daily`；ETF 字段按当日主映射合并，无映射为 `null`。
-- 无当日数据时回退最近有数据的交易日并带 `stale=true`；完全无数据返回 200 空列表。
 - 排序时 `null` 永远置底。估值由个股 `pe_ttm/pb/dv_ttm` 按 SCD2 当日有效成分聚合；
   PE/PB 只取正值，PE/PB 有效样本 <5 时估值为 `null`；历史分位窗口 250 日，样本 <60 为 `null`。
+- 板块日线 `amount`/`turnover_rate` 缺失时，当日成交额用 SCD2 成分股合计、换手用
+  `成交量×收盘价/流通市值` 按自由流通市值加权兜底；权重、分位与阈值不变。
 - 拥挤分只由情绪分位/成交额占比分位/换手率分位/20 日涨幅分位按 0.30/0.30/0.20/0.20 加权；
   可用项 <2 时为 `null`；估值不进入拥挤分。
+- 指数行 `sector_type=index` 与板块共用同一张表与响应结构：成分股估值中位数、按自由流通市值加权的
+  行业情绪/换手（原始换手缺失时用成交量与流通市值推导）、成交额占比、指数收盘价 20 日涨幅；
+  PE/PB 横截面分位仅在指数池内计算。
+  指数无主力资金流与 ETF 映射，`main_net_inflow*`、`etf_*` 固定为 `null`。
+- 指数池：沪深300、中证500、上证指数、创业板指、科创50、中证红利、创业板50、红利低波50、红利低波100。
 
-`GET /api/v1/compass/crowding/{sector_code}` 返回 `sector`（同列表项）、
-`history`（最近 250 日：`dates/pe_median/pb_median/dv_median/crowding_score/sentiment_percentile/amount_share`）、
-`definitions` 与 `freshness`；板块不存在返回 404 `NOT_FOUND`。
+`GET /api/v1/compass/crowding/{sector_code}` 返回当前交易日的 `sector`（同列表项）、
+`definitions`（按 `sector_type` 返回板块或指数口径）与 `freshness`；
+**不返回历史序列**。当前交易日没有该标的快照时返回 404 `NOT_FOUND`，不回退到往期数据。
 
 ---
 

@@ -83,7 +83,7 @@ export default function CrowdingTable({
   if (items.length === 0) {
     return (
       <p className="border-t border-border/70 py-8 text-center text-[12px] text-muted-foreground">
-        当前筛选下没有板块。
+        当前筛选下没有标的。
       </p>
     )
   }
@@ -92,7 +92,9 @@ export default function CrowdingTable({
     <div>
       <div className="space-y-2 md:hidden">
         {items.map((item) => {
-          const tag = todayTag(item.sector_code, outputCodes, rejectedCodes)
+          const tag = item.sector_type === 'index'
+            ? { text: '—', tone: 'text-muted-foreground/60' }
+            : todayTag(item.sector_code, outputCodes, rejectedCodes)
           return (
             <button
               key={item.sector_code}
@@ -120,7 +122,7 @@ export default function CrowdingTable({
       <div className="hidden overflow-x-auto md:block">
         <div className="min-w-[1180px]">
           <div className={cn(GRID, 'border-b border-border/80 px-2 pb-2')}>
-            <span className="text-[9px] tracking-[0.08em] text-muted-foreground">板块</span>
+            <span className="text-[9px] tracking-[0.08em] text-muted-foreground">板块 / 指数</span>
             <span className="text-center text-[9px] tracking-[0.08em] text-muted-foreground">今日</span>
             <SortHeader label="拥挤分" value="crowding_score" sortKey={sortKey} order={order} onSort={onSort} />
             <SortHeader label="情绪" value="sentiment_percentile" sortKey={sortKey} order={order} onSort={onSort} />
@@ -136,7 +138,9 @@ export default function CrowdingTable({
           </div>
 
           {items.map((item) => {
-            const tag = todayTag(item.sector_code, outputCodes, rejectedCodes)
+            const tag = item.sector_type === 'index'
+              ? { text: '—', tone: 'text-muted-foreground/60' }
+              : todayTag(item.sector_code, outputCodes, rejectedCodes)
             return (
               <button
                 key={item.sector_code}
@@ -148,7 +152,14 @@ export default function CrowdingTable({
                 )}
               >
                 <span>
-                  <span className="block truncate text-[12px]">{item.sector_name}</span>
+                  <span className="block truncate text-[12px]">
+                    {item.sector_name}
+                    {item.sector_type === 'index' && (
+                      <span className="ml-1.5 border border-border px-1 py-0.5 text-[8px] text-muted-foreground">
+                        指数
+                      </span>
+                    )}
+                  </span>
                   <span className="mt-0.5 block font-mono text-[9px] text-muted-foreground">
                     {item.sector_code}
                   </span>

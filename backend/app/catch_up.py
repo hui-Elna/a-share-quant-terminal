@@ -7,7 +7,7 @@
   - 历史缺口日：先用 ``history_fast / valuation_fast / moneyflow_history`` 一次性
     覆盖整个缺口区间（历史口径，不依赖当日快照），再逐日重算
     ``index / sector / sector_agg / valuation / features / scores /
-    sector_scores / temperature / report / algos / margin``，最后统一重算
+    sector_scores / index_crowding / temperature / report / algos / margin``，最后统一重算
     ``signal_perf``；
   - 缺口日就是今天且已收盘：直接走完整 ``run_daily_pipeline``（快照口径）。
 
@@ -53,6 +53,7 @@ RANGE_STEPS = ("history_fast", "valuation_fast", "moneyflow_history")
 DAY_STEPS = (
     "index", "broad_indices", "style_indices", "sector", "sector_agg", "valuation",
     "features", "scores", "macro_rates", "market_factors", "sector_scores",
+    "index_crowding",
     "temperature", "regime", "report", "algos", "margin",
 )
 # 全市场单日行数下限（约 5000+ 只；低于此值视为残缺日）
@@ -312,6 +313,8 @@ def _today_pipeline_steps() -> tuple[str, ...]:
         *(() if config.SECTOR_MEMBERS_WEEKLY else ("sector_members",)),
         "snapshot", "moneyflow",
         "sector_agg", "margin", "valuation", "features", "scores", "sector_scores",
+        *(() if config.INDEX_MEMBERS_WEEKLY else ("index_members",)),
+        "index_crowding",
         "macro_rates", "market_factors", "temperature", "regime", "report",
         "algos",
     )

@@ -13,12 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import NotFoundError
 from app.db.models import (
     DimEtfSectorMap, FactEtfDaily, FactSectorDaily, FactSectorValuationDaily,
+    FactStockDaily,
 )
 from app.services.freshness import get_freshness_items
 
 CROWDING_DATASETS = [
-    "sector_valuation", "stock_daily", "valuation",
-    "sector_daily", "sector_members", "etf_daily",
+    "sector_valuation", "index_crowding", "stock_daily", "valuation",
+    "sector_daily", "sector_members", "index_members", "etf_daily",
 ]
 
 SORT_FIELDS = {
@@ -39,6 +40,15 @@ DEFINITIONS = [
     {"key": "pe_percentile", "label": "PE 历史分位", "note": "行业内最近 250 个交易日，<60 个样本显示为空"},
     {"key": "pe_cross_percentile", "label": "PE 横截面分位", "note": "当日全部板块之间的相对位置"},
     {"key": "crowding_score", "label": "交易拥挤分", "note": "情绪/成交占比/换手/20日涨幅加权，不含估值"},
+]
+
+INDEX_DEFINITIONS = [
+    {"key": "pe_median", "label": "中位 PE_TTM", "note": "指数成分股 PE>0 的算术中位数，<5 个有效样本为空；口径与板块一致"},
+    {"key": "pb_median", "label": "中位 PB", "note": "指数成分股 PB>0 的算术中位数，<5 个有效样本为空"},
+    {"key": "dv_median", "label": "中位股息率", "note": "含 0 股息成分；越高通常越便宜"},
+    {"key": "pe_percentile", "label": "PE 历史分位", "note": "指数自身最近 250 个交易日，<60 个样本显示为空；历史按当前成分回溯"},
+    {"key": "pe_cross_percentile", "label": "PE 横截面分位", "note": "当日指数池内部相对位置，不与行业/主题混算"},
+    {"key": "crowding_score", "label": "交易拥挤分", "note": "情绪/成交占比/换手/20日涨幅按 0.30/0.30/0.20/0.20 加权；阈值同板块"},
 ]
 
 
@@ -66,15 +76,19 @@ def _sorted_rows(
     return valid + missing
 
 
-async def latest_valuation_date(db: AsyncSession) -> date | None:
-    return (await db.execute(
-        select(func.max(FactSectorValuationDaily.trade_date))
-    )).scalar()
+async def current_trade_date(db: AsyncSession) -> date | None:
+    """当前展示日：最近一个已开市交易日，非交易日沿用最近交易日。
 
+    只用于定位“当前时点”；不向前回退到多日前的快照。交易日历缺失时，
+    以全市场行情最新日期兜底。
+    """
+    from app.ingest.calendar import latest_trade_date
 
-async def latest_sector_date(db: AsyncSession) -> date | None:
+    latest = await latest_trade_date(db, on_or_before=date.today())
+    if latest is not None:
+        return latest
     return (await db.execute(
-        select(func.max(FactSectorDaily.trade_date))
+        select(func.max(FactStockDaily.trade_date))
     )).scalar()
 
 
@@ -233,7 +247,7 @@ def _quality_warnings(summary: dict, stale: bool) -> list[str]:
     if pb_coverage is not None and pb_coverage < 0.5:
         warnings.append("PB 样本覆盖不足 50%，估值结论仅供参考")
     if stale:
-        warnings.append("板块估值数据落后最新交易日，请检查 sector_valuation 任务")
+        warnings.append("板块/指数估值数据落后最新交易日，请检查 sector_valuation / index_crowding 任务")
     return warnings
 
 
@@ -248,24 +262,24 @@ async def list_crowding(
     offset: int = 0,
     search: str | None = None,
 ) -> dict:
-    resolved = trade_date or await latest_valuation_date(db)
+    resolved = trade_date or await current_trade_date(db)
     if resolved is None:
         return {
             "trade_date": None,
+            "stale": False,
             "count": 0,
             "items": [],
             "summary": _summary([]),
-            "quality_warnings": ["还没有板块估值快照，请先运行 sector_valuation 任务"],
+            "quality_warnings": ["缺少交易日历与行情数据，无法确定当前展示日"],
             "freshness": await get_freshness_items(db, CROWDING_DATASETS),
-            "empty_reason": "no_sector_valuation",
+            "empty_reason": "no_trade_calendar",
         }
 
-    latest = await latest_sector_date(db)
-    stale = bool(latest and resolved < latest)
+    # 仅取当前交易日：不做跨日回退，避免把往期快照当成当前数据展示。
     stmt = select(FactSectorValuationDaily).where(
         FactSectorValuationDaily.trade_date == resolved
     )
-    if sector_type in {"industry", "concept"}:
+    if sector_type in {"industry", "concept", "index"}:
         stmt = stmt.where(FactSectorValuationDaily.sector_type == sector_type)
     if search:
         stmt = stmt.where(FactSectorValuationDaily.sector_name.ilike(f"%{search}%"))
@@ -279,72 +293,62 @@ async def list_crowding(
         _serialize(row, etf_info.get(row.sector_code))
         for row in ordered[offset:offset + limit]
     ]
+    warnings = _quality_warnings(summary, False)
+    if not rows:
+        type_label = {"industry": "行业", "concept": "主题", "index": "指数"}.get(
+            sector_type, ""
+        )
+        warnings.insert(
+            0,
+            f"当前交易日 {resolved} 暂无{type_label}拥挤度快照；"
+            "请等待盘后任务完成或检查数据采集链路",
+        )
     return {
         "trade_date": resolved.isoformat(),
-        "stale": stale,
+        "stale": False,
         "count": len(ordered),
         "items": items,
         "summary": summary,
-        "quality_warnings": _quality_warnings(summary, stale),
+        "quality_warnings": warnings,
         "freshness": await get_freshness_items(db, CROWDING_DATASETS),
+        **({"empty_reason": "current_not_ready"} if not rows else {}),
     }
 
 
 async def crowding_detail(
     db: AsyncSession, sector_code: str, *, trade_date: date | None = None
 ) -> dict:
-    resolved = trade_date or await latest_valuation_date(db)
+    resolved = trade_date or await current_trade_date(db)
     if resolved is None:
-        raise NotFoundError(f"板块估值不存在: {sector_code}")
+        raise NotFoundError("缺少交易日历与行情数据，无法确定当前展示日")
 
+    # 只查当前交易日：找不到即返回 404，不回退到往期快照。
     row = (await db.execute(
         select(FactSectorValuationDaily).where(and_(
             FactSectorValuationDaily.sector_code == sector_code,
-            FactSectorValuationDaily.trade_date <= resolved,
-        )).order_by(FactSectorValuationDaily.trade_date.desc()).limit(1)
+            FactSectorValuationDaily.trade_date == resolved,
+        ))
     )).scalar_one_or_none()
     if row is None:
-        raise NotFoundError(f"板块估值不存在: {sector_code}")
+        raise NotFoundError(
+            f"当前交易日 {resolved} 无 {sector_code} 的估值/拥挤度快照"
+        )
 
-    latest = await latest_sector_date(db)
-    stale = bool(latest and row.trade_date < latest)
     etf = (await _load_etf_info(db, row.trade_date, [sector_code])).get(sector_code)
-    history_rows = list((await db.execute(
-        select(
-            FactSectorValuationDaily.trade_date,
-            FactSectorValuationDaily.pe_median,
-            FactSectorValuationDaily.pb_median,
-            FactSectorValuationDaily.dv_median,
-            FactSectorValuationDaily.crowding_score,
-            FactSectorValuationDaily.sentiment_percentile,
-            FactSectorValuationDaily.amount_share,
-        ).where(and_(
-            FactSectorValuationDaily.sector_code == sector_code,
-            FactSectorValuationDaily.trade_date <= row.trade_date,
-        )).order_by(FactSectorValuationDaily.trade_date.desc()).limit(250)
-    )).all())
-    history_rows.reverse()
     return {
         "trade_date": row.trade_date.isoformat(),
-        "stale": stale,
+        "stale": False,
         "sector": _serialize(row, etf),
-        "history": {
-            "dates": [item[0].isoformat() for item in history_rows],
-            "pe_median": [_f(item[1]) for item in history_rows],
-            "pb_median": [_f(item[2]) for item in history_rows],
-            "dv_median": [_f(item[3]) for item in history_rows],
-            "crowding_score": [item[4] for item in history_rows],
-            "sentiment_percentile": [item[5] for item in history_rows],
-            "amount_share": [_f(item[6]) for item in history_rows],
-        },
-        "definitions": DEFINITIONS,
+        "definitions": INDEX_DEFINITIONS if row.sector_type == "index" else DEFINITIONS,
         "freshness": await get_freshness_items(db, CROWDING_DATASETS),
     }
 
 
 __all__ = [
     "CROWDING_DATASETS",
+    "DEFINITIONS",
+    "INDEX_DEFINITIONS",
     "crowding_detail",
-    "latest_valuation_date",
+    "current_trade_date",
     "list_crowding",
 ]

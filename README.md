@@ -51,7 +51,7 @@
 | **条件选股** | AND/OR 条件树，支持比较、区间、集合、排名分位、行业约束；参数进入计算、缓存键与 run 快照 |
 | **回测与验证** | T+1 开盘成交、佣金/印花税/滑点、涨跌停/停牌不可成交、后复权收益；参数矩阵与纸面组合复用同一引擎 |
 | **市场与板块** | 市场温度计（7 子项）、五态市场状态与配置建议、板块三面评分、风格轮动、6 宽基牛熊估值 |
-| **仓位罗盘（V10）** | 风险预算与决策约束：预算 v2（温度/板块结构/拥挤/广度/把握度连续调节）、板块拥挤度与估值、空仓建议、六张情景卡、T+1 开盘校验、纸面组合复盘、成分股广度、ETF 映射；不承诺收益 |
+| **仓位罗盘（V10）** | 风险预算与决策约束：预算 v2（温度/板块结构/拥挤/广度/把握度连续调节）、板块与指数拥挤度/估值、空仓建议、六张情景卡、T+1 开盘校验、纸面组合复盘、成分股广度、ETF 映射；不承诺收益 |
 | **服务与展示** | FastAPI + React；统一错误码、数据新鲜度徽标、任务监控、CSV 导出 |
 | **机器人推送** | 选股任务完成后自动推送当日各策略 TOP N 到企业微信群机器人；幂等去重、失败重试、dry-run 预览 |
 
@@ -194,7 +194,7 @@ python scripts/push_cli.py --date 2026-11-16          # 补发指定交易日
 `/compass` 是面向散户的**风险预算与决策约束**模块，不推荐个股、不承诺收益。页面副标题为「市场温度 × 板块结构 × 风险预算」。五个视图：
 
 - **今日决策**：预算传导链（温度 → 状态 → 板块 → 预算）、执行预算瀑布、最近 30 日预算历史、候选 ETF、T+1 校验条与推导链；
-- **板块拥挤度**：覆盖目标池全部已采集板块的估值与交易热度，不依赖当日决策卡；
+- **板块与指数拥挤度**：覆盖目标池全部已采集板块与 9 个主流宽基/策略指数（沪深300、中证500、上证指数、创业板指、科创50、中证红利、创业板50、红利低波50/100）的估值与交易热度，不依赖当日决策卡；
 - **情景卡**：6 张 if-then 规则，含触发条件、执行动作、失效条件与依据；
 - **复盘验证**：纸面组合综合 vs 组合基准的回撤、错误次数、空仓避损与失效记录；
 - **规则与边界**：权限、承诺、非目标与共同判据。
@@ -218,7 +218,7 @@ python scripts/push_cli.py --date 2026-11-16          # 补发指定交易日
 
 1. 打开 `/compass`，先看「预算传导链」和「今日执行结论」。**空仓是正常结论**，不表示数据故障。
 2. 候选池只展示通过五道门槛的板块；点击行可展开归因理由、门槛校验、预算影响，并跳转到该板块的拥挤度详情。
-3. 「板块拥挤度」Tab 始终展示估值与交易热度，与今日是否入选无关；无卡片时也可单独查看。
+3. 「板块与指数」Tab 只展示当前交易日的估值与交易热度，不回退往期快照；当日数据未就绪时显示提示，指数行带「指数」标识。
 4. 复盘样本不足 60 个交易日时先执行回填：
 
 ```powershell
@@ -461,8 +461,8 @@ docker compose exec backend python scripts/restore_drill.py --full
 | POST | `/api/v1/admin/daily-chain` | 推进盘后串行链路：数据 → 罗盘 → 推送（需 `X-Admin-Key`） |
 | POST | `/api/v1/admin/backup` | 立即执行数据库备份（需 `X-Admin-Key`） |
 | GET | `/api/v1/compass/today` | 当日决策卡 + 预算瀑布 + 预算历史 + 候选 + T+1 校验 |
-| GET | `/api/v1/compass/crowding` | 板块拥挤度列表（不依赖决策卡） |
-| GET | `/api/v1/compass/crowding/{sector_code}` | 单板块估值/拥挤历史与口径 |
+| GET | `/api/v1/compass/crowding` | 当前交易日板块与指数拥挤度列表（不依赖决策卡，不回退往期） |
+| GET | `/api/v1/compass/crowding/{sector_code}` | 当前交易日单标的估值与拥挤快照及口径 |
 | GET | `/api/v1/compass/scenarios` | 六张情景卡与触发状态 |
 | GET | `/api/v1/compass/review` | 纸面组合复盘（回撤 / 避损 / 失效记录） |
 | GET | `/api/v1/compass/rules` | 规则、承诺与边界 |
@@ -505,7 +505,7 @@ backend/
 │   ├── db/                ORM、会话、分区与视图、种子
 │   ├── ingest/            Provider 链、各数据源、质量校验、批量回补
 │   ├── engine/            指标 / 因子 / 评分 / 市场 / 板块 / 信号 / 纸面
-│   ├── compass/           仓位罗盘：预算 v2 / 决策卡 / 情景卡 / T+1 / 复盘 / ETF 映射 / 板块估值拥挤度
+│   ├── compass/           仓位罗盘：预算 v2 / 决策卡 / 情景卡 / T+1 / 复盘 / ETF 映射 / 板块与指数估值拥挤度
 │   ├── strategy/          条件树、策略、runner、回测、参数矩阵
 │   ├── services/          新鲜度、LLM、新闻、日报、任务恢复
 │   ├── notify/            企业微信群机器人（选股播报）
@@ -609,7 +609,8 @@ CI 四组任务：后端单元测试、后端集成测试（PostgreSQL 16）、�
 | 没有收到企业微信推送 | 确认 `PUSH_ENABLED=1`、`WECOM_WEBHOOK_URL` 已填、`PUSH_DRY_RUN=0`；先用 `push_cli.py --dry-run` 预览；同一 `run_id` 已推送不会重发 |
 | 回测一直 `running` | 后台任务；启动时会清理僵尸任务，失败格可在矩阵内重试 |
 | `/compass` 全为空仓/无候选 | 先看 `empty_reasons` 与 `budget.breakdown`；市场防守或综合分不足时为空仓是正确结论，不是数据故障。若原因是 `BREADTH_FAILED`，检查 `sector_members` 是否最新、板块日线 `up_count/down_count` 是否被快照覆盖 |
-| 板块拥挤度为空 | 先跑 `POST /api/v1/compass/admin/backfill-crowding?start=2025-01-01`，并检查 `sector_valuation` 新鲜度、个股 PE/PB 覆盖率 |
+| 板块拥挤度为空 | 先确认当前交易日 `sector`/`sector_valuation` 是否完成；本页只展示当前交易日，不回退往期。若当日未生成，等待盘后链路完成或手动触发 `sector_valuation`/`index_crowding` |
+| 指数拥挤度为空 | 先跑 `index_members` 采集指数成分，再跑 `index_crowding`；检查 `index_members/index_crowding` 新鲜度与 `market_indices` 是否有当日行情 |
 | 复盘最后日期不更新 | 检查每日链路 `review` 阶段与 `fact_paper_portfolio` 最大日期；可先跑 `POST /api/v1/compass/admin/backfill-paper`，再确认 `paper_nav` 最新日期 |
 | 板块即时快照失败 | `sector_snapshot` 已对同花顺即时源做 3 次重试；仍失败时检查网络/接口连通性，历史日期不适用（即时源不能回溯） |
 | 复盘显示样本不足 | 先 `POST /api/v1/compass/admin/backfill-paper`；聚合需 ≥60 条净值，且 `paper_nav` 已同步 |
