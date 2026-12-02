@@ -5,6 +5,7 @@
  * 产品原则：只做风险预算与决策约束，不给单一买卖结论，不展示收益率。
  */
 import { useCallback, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, ChevronDown, Lock, ShieldCheck, X } from 'lucide-react'
@@ -61,10 +62,15 @@ function SectionTitle({ title, hint }: { title: string; hint?: string }) {
 }
 
 export default function CompassPage() {
-  const [tab, setTab] = useState<TabKey>('today')
+  const [searchParams] = useSearchParams()
+  const initialTab = searchParams.get('tab')
+  const initialSector = searchParams.get('sector')
+  const [tab, setTab] = useState<TabKey>(
+    TABS.some((item) => item.key === initialTab) ? (initialTab as TabKey) : 'today',
+  )
   const [demoState, setDemoState] = useState<DemoState>('range')
   const [chainOpen, setChainOpen] = useState(false)
-  const [focusSector, setFocusSector] = useState<string | null>(null)
+  const [focusSector, setFocusSector] = useState<string | null>(initialSector)
 
   const handleFocusHandled = useCallback(() => setFocusSector(null), [])
   const handleOpenCrowding = useCallback((sectorCode: string) => {

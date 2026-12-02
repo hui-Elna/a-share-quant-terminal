@@ -3,7 +3,6 @@
  */
 import { request } from './client'
 import type {
-  BroadValuation,
   DashboardData,
   IndexCompareResult,
   IndexSeriesResponse,
@@ -13,6 +12,7 @@ import type {
   SectorScoreSparkline,
   SectorType,
 } from '../types/market'
+import type { BreadthResponse, RrgResponse, SectorRotationResponse } from '../types/rotation'
 
 /**
  * 盘后分析仪表盘（3.1）
@@ -97,9 +97,44 @@ export function fetchIndexCompare(
 }
 
 /**
- * 牛熊位置 × 估值（V7 T4）
- * 6 个宽基指数；PE/ERP 为文件快照，价格/回撤/动量为本地指数库。
+ * RRG 相对轮动（P1）
+ * 6 个风格/宽基指数相对基准的 RS-Ratio / RS-Momentum。
  */
-export function fetchBullBearValuation(): Promise<BroadValuation> {
-  return request<BroadValuation>('/market/bull-bear')
+export function fetchRrg(
+  options: {
+    tradeDate?: string
+    benchmark?: string
+    window?: number
+    step?: number
+    tail?: number
+  } = {},
+): Promise<RrgResponse> {
+  return request<RrgResponse>('/market/rotation/rrg', {
+    query: {
+      trade_date: options.tradeDate ?? undefined,
+      benchmark: options.benchmark,
+      window: options.window,
+      step: options.step,
+      tail: options.tail,
+    },
+  })
+}
+
+/** 市场宽度（P2）：MA 宽度、4% 突破/跌破、T2108、ERP 分位。 */
+export function fetchBreadth(tradeDate?: string): Promise<BreadthResponse> {
+  return request<BreadthResponse>('/market/breadth', {
+    query: { trade_date: tradeDate ?? undefined },
+  })
+}
+
+/** 板块四相位轮动（P2）。 */
+export function fetchSectorRotation(
+  options: { tradeDate?: string; window?: number } = {},
+): Promise<SectorRotationResponse> {
+  return request<SectorRotationResponse>('/market/rotation/sectors', {
+    query: {
+      trade_date: options.tradeDate ?? undefined,
+      window: options.window,
+    },
+  })
 }

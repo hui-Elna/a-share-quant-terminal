@@ -182,6 +182,8 @@ async def seed_demo_data(db: AsyncSession, days: int = DAYS) -> dict:
     for index_code, index_name in [
         ("sh000001", "上证指数"), ("sz399001", "深证成指"),
         ("sz399006", "创业板指"), ("sh000688", "科创50"), (BENCHMARK_INDEX, "沪深300"),
+        ("sz399673", "创业板50"), ("H30269", "红利低波50"),
+        ("sh000922", "中证红利"), ("sh000905", "中证500"),
     ]:
         level = 3200.0 if index_code.startswith("sh0000") else 12000.0
         rows = []

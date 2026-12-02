@@ -17,27 +17,32 @@ from datetime import date, timedelta
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import (
     BENCHMARK_INDEX,
-    BROAD_INDEX_MAP,
     INDEX_MAP,
+    POOL_BOARDS,
+    SECTOR_INDUSTRY,
+    STATUS_NORMAL,
     STYLE_INDEX_MAP,
     STYLE_ROTATION_WINDOW_DAYS,
 )
 from app.core.errors import DataUnavailableError, InvalidParamError
 from app.core.logging import get_logger
 from app.db.models import (
-    DailyReport, DimSectorMember, DimStock, FactSectorDaily, FactStockDaily, MarginTrading,
+    DailyReport, DimSectorMember, DimStock, FactMarketDaily,
+    FactSectorDaily, FactSectorValuationDaily, FactStockDaily, MarginTrading,
     MarketIndex, MarketRegimeDaily, MarketTemperatureDaily, SectorScore,
 )
 from app.db.session import get_db
-from app.engine.broad_valuation import build_broad_valuation
 from app.engine.index_compare import build_index_compare
 from app.engine.index_perf import WINDOW_KEYS, window_returns
+from app.engine.market_breadth import build_market_breadth
 from app.engine.market_temperature import weekly_summary
+from app.engine.rrg import RRG_BENCHMARK_MAP, RRG_INDEX_MAP, compute_rrg
+from app.engine.sector_rotation import compute_sector_rotation
 from app.services.freshness import get_freshness_items
 
 router = APIRouter(prefix="/api/v1/market", tags=["行情"])
@@ -531,15 +536,44 @@ async def get_index_compare(
     return payload
 
 
-@router.get("/bull-bear")
-async def get_bull_bear_valuation(
+@router.get("/rotation/rrg")
+async def get_rrg(
+    benchmark: str = Query("sh000300", description="基准指数代码"),
+    window: int = Query(20, ge=10, le=60, description="RS-Ratio/动量标准化窗口"),
+    step: int = Query(5, ge=1, le=20, description="RS-Ratio 动量步长"),
+    tail: int = Query(8, ge=3, le=20, description="返回的尾巴点数"),
+    trade_date: Optional[date] = Query(None, description="截止交易日，默认最新"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """牛熊位置 × 估值（V7 T4）。
+    """RRG 相对轮动（P1）。
 
-    严格 6 个宽基指数；PE/ERP 用文件硬数据快照（2026-11-13），
-    价格、回撤、动量由本地指数库计算。不得出现上证50、中证1000。
+    6 个风格/宽基指数相对基准的 RS-Ratio / RS-Momentum；
+    只读 market_indices，不访问外部数据源。
     """
+    if benchmark not in RRG_BENCHMARK_MAP:
+        raise InvalidParamError(
+            f"不支持的 RRG 基准: {benchmark}",
+            detail={"benchmark": benchmark, "allowed": sorted(RRG_BENCHMARK_MAP)},
+        )
+    if step >= window:
+        raise InvalidParamError(
+            "step 必须小于 window",
+            detail={"step": step, "window": window},
+        )
+
+    codes = tuple(RRG_INDEX_MAP) + (benchmark,)
+    stmt = (
+        select(
+            MarketIndex.index_code,
+            MarketIndex.trade_date,
+            MarketIndex.close,
+            MarketIndex.src,
+        )
+        .where(MarketIndex.index_code.in_(codes))
+        .order_by(MarketIndex.trade_date)
+    )
+    if trade_date is not None:
+        stmt = stmt.where(MarketIndex.trade_date <= trade_date)
     rows = [
         {
             "index_code": row[0],
@@ -547,25 +581,332 @@ async def get_bull_bear_valuation(
             "close": _f(row[2]),
             "src": row[3],
         }
-        for row in (await db.execute(
-            select(
-                MarketIndex.index_code,
-                MarketIndex.trade_date,
-                MarketIndex.close,
-                MarketIndex.src,
-            )
-            .where(MarketIndex.index_code.in_(tuple(BROAD_INDEX_MAP)))
-            .order_by(MarketIndex.trade_date)
-        )).all()
+        for row in (await db.execute(stmt)).all()
     ]
     try:
-        payload = build_broad_valuation(rows)
+        payload = compute_rrg(
+            rows,
+            benchmark=benchmark,
+            window=window,
+            step=step,
+            tail=tail,
+            end_date=trade_date,
+        )
     except ValueError as exc:
         raise DataUnavailableError(
             str(exc),
-            next_action="运行 broad_indices 任务或 scripts/backfill_broad_indices.py",
+            next_action="运行 style_indices / broad_indices 任务或回补指数日线",
         ) from exc
-    payload["freshness"] = await get_freshness_items(db, ["broad_indices"])
+    payload["freshness"] = await get_freshness_items(
+        db, ["style_indices", "broad_indices"]
+    )
+    return payload
+
+
+@router.get("/rotation/sectors")
+async def get_sector_rotation(
+    window: int = Query(20, ge=6, le=60, description="板块轮动窗口（交易日）"),
+    trade_date: Optional[date] = Query(None, description="截止交易日，默认最新"),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """行业板块四相位轮动（P2）。
+
+    行业 20 日收益、相对沪深300 超额、横截面离散度、前后半段四相位；
+    估值与拥挤度来自 fact_sector_valuation_daily。
+    """
+    resolved = trade_date or (await db.execute(
+        select(func.max(FactSectorDaily.trade_date)).where(
+            FactSectorDaily.sector_type == SECTOR_INDUSTRY
+        )
+    )).scalar()
+    if resolved is None:
+        raise DataUnavailableError(
+            "还没有行业板块日线",
+            next_action="运行板块采集任务或 scripts/pipeline_cli.py sector_daily",
+        )
+
+    start = resolved - timedelta(days=max(90, window * 4))
+    sector_rows = [
+        {
+            "sector_code": row[0],
+            "sector_name": row[1],
+            "trade_date": row[2],
+            "close": _f(row[3]),
+        }
+        for row in (await db.execute(
+            select(
+                FactSectorDaily.sector_code,
+                FactSectorDaily.sector_name,
+                FactSectorDaily.trade_date,
+                FactSectorDaily.close,
+            )
+            .where(
+                FactSectorDaily.sector_type == SECTOR_INDUSTRY,
+                FactSectorDaily.trade_date >= start,
+                FactSectorDaily.trade_date <= resolved,
+            )
+            .order_by(FactSectorDaily.trade_date)
+        )).all()
+    ]
+    benchmark_rows = [
+        {"trade_date": row[0], "close": _f(row[1])}
+        for row in (await db.execute(
+            select(MarketIndex.trade_date, MarketIndex.close)
+            .where(
+                MarketIndex.index_code == BENCHMARK_INDEX,
+                MarketIndex.trade_date >= start,
+                MarketIndex.trade_date <= resolved,
+            )
+            .order_by(MarketIndex.trade_date)
+        )).all()
+    ]
+    valuation_rows = [
+        {
+            "sector_code": row[0],
+            "trade_date": row[1],
+            "pe_percentile": row[2],
+            "pb_percentile": row[3],
+            "dv_percentile": row[4],
+            "crowding_score": row[5],
+            "crowding_level": row[6],
+        }
+        for row in (await db.execute(
+            select(
+                FactSectorValuationDaily.sector_code,
+                FactSectorValuationDaily.trade_date,
+                FactSectorValuationDaily.pe_percentile,
+                FactSectorValuationDaily.pb_percentile,
+                FactSectorValuationDaily.dv_percentile,
+                FactSectorValuationDaily.crowding_score,
+                FactSectorValuationDaily.crowding_level,
+            )
+            .where(
+                FactSectorValuationDaily.sector_type == SECTOR_INDUSTRY,
+                FactSectorValuationDaily.trade_date <= resolved,
+                FactSectorValuationDaily.trade_date >= resolved - timedelta(days=10),
+            )
+        )).all()
+    ]
+    score_rows = [
+        {
+            "sector_code": row[0],
+            "trade_date": row[1],
+            "composite_score": _f(row[2]),
+        }
+        for row in (await db.execute(
+            select(SectorScore.sector_code, SectorScore.trade_date, SectorScore.composite_score)
+            .where(
+                SectorScore.trade_date <= resolved,
+                SectorScore.trade_date >= resolved - timedelta(days=10),
+            )
+        )).all()
+    ]
+
+    try:
+        payload = compute_sector_rotation(
+            sector_rows,
+            benchmark_rows,
+            valuation_rows,
+            score_rows,
+            window=window,
+            end_date=resolved,
+        )
+    except ValueError as exc:
+        raise DataUnavailableError(
+            str(exc),
+            next_action="运行板块采集与估值任务，或回补行业板块日线",
+        ) from exc
+    payload["freshness"] = await get_freshness_items(db, ["sector_daily", "valuation"])
+    return payload
+
+
+@router.get("/breadth")
+async def get_market_breadth(
+    trade_date: Optional[date] = Query(None, description="交易日，默认最新"),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """市场宽度（P2）：MA 宽度、4% 突破/跌破、T2108、ERP 分位。"""
+    resolved = trade_date or (await db.execute(
+        select(func.max(MarketTemperatureDaily.trade_date))
+    )).scalar()
+    if resolved is None:
+        raise DataUnavailableError(
+            "还没有市场温度/宽度数据",
+            next_action="运行每日管线（market_factors / temperature）或回补脚本",
+        )
+
+    temperature_row = (await db.execute(
+        select(MarketTemperatureDaily).where(MarketTemperatureDaily.trade_date == resolved)
+    )).scalar_one_or_none()
+    market_row = (await db.execute(
+        select(FactMarketDaily).where(
+            FactMarketDaily.trade_date == resolved,
+            FactMarketDaily.index_code == BENCHMARK_INDEX,
+        )
+    )).scalar_one_or_none()
+
+    ma_stmt = text("""
+        SELECT
+          COUNT(*) FILTER (WHERE s.close > f.ma20) AS above20,
+          COUNT(*) FILTER (WHERE f.ma20 IS NOT NULL AND f.ma20 > 0) AS valid20,
+          COUNT(*) FILTER (WHERE s.close > f.ma60) AS above60,
+          COUNT(*) FILTER (WHERE f.ma60 IS NOT NULL AND f.ma60 > 0) AS valid60,
+          COUNT(*) FILTER (WHERE s.close > f.ma120) AS above120,
+          COUNT(*) FILTER (WHERE f.ma120 IS NOT NULL AND f.ma120 > 0) AS valid120
+        FROM fact_stock_daily s
+        JOIN fact_feature_daily f
+          ON f.code = s.code AND f.trade_date = s.trade_date
+        JOIN dim_stock d ON d.code = s.code
+        WHERE s.trade_date = :trade_date
+          AND s.close IS NOT NULL
+          AND s.is_suspended = false
+          AND d.status = :status
+          AND d.board IN :boards
+    """).bindparams(bindparam("boards", expanding=True))
+    ma_row = (await db.execute(ma_stmt, {
+        "trade_date": resolved,
+        "status": STATUS_NORMAL,
+        "boards": list(POOL_BOARDS),
+    })).one()
+    ma_counts = {
+        20: (ma_row[0], ma_row[1]),
+        60: (ma_row[2], ma_row[3]),
+        120: (ma_row[4], ma_row[5]),
+    }
+
+    breakout_dates = (await db.execute(
+        select(FactStockDaily.trade_date)
+        .where(FactStockDaily.trade_date <= resolved)
+        .distinct()
+        .order_by(FactStockDaily.trade_date.desc())
+        .limit(10)
+    )).scalars().all()
+    breakout_counts: list[dict] = []
+    if breakout_dates:
+        breakout_stmt = text("""
+            SELECT
+              s.trade_date,
+              COUNT(*) FILTER (WHERE s.pct_chg >= :threshold) AS up4,
+              COUNT(*) FILTER (WHERE s.pct_chg <= -1 * :threshold) AS down4
+            FROM fact_stock_daily s
+            JOIN dim_stock d ON d.code = s.code
+            WHERE s.trade_date IN :dates
+              AND s.pct_chg IS NOT NULL
+              AND d.status = :status
+              AND d.board IN :boards
+            GROUP BY s.trade_date
+            ORDER BY s.trade_date
+        """).bindparams(
+            bindparam("dates", expanding=True),
+            bindparam("boards", expanding=True),
+        )
+        breakout_counts = [
+            {
+                "trade_date": row[0],
+                "up4": int(row[1]),
+                "down4": int(row[2]),
+            }
+            for row in (await db.execute(breakout_stmt, {
+                "dates": list(breakout_dates),
+                "threshold": 4.0,
+                "status": STATUS_NORMAL,
+                "boards": list(POOL_BOARDS),
+            })).all()
+        ]
+
+    t2108_dates = (await db.execute(
+        select(FactStockDaily.trade_date)
+        .where(FactStockDaily.trade_date <= resolved)
+        .distinct()
+        .order_by(FactStockDaily.trade_date.desc())
+        .limit(41)
+    )).scalars().all()
+
+    t2108_above: int | None = None
+    t2108_total: int | None = None
+    if t2108_dates:
+        t2108_stmt = text("""
+            WITH universe AS (
+              SELECT d.code FROM dim_stock d
+              WHERE d.status = :status AND d.board IN :boards
+            ),
+            window_avg AS (
+              SELECT s.code, AVG(s.close) AS ma40
+              FROM fact_stock_daily s
+              JOIN universe u ON u.code = s.code
+              WHERE s.trade_date >= :start_date AND s.trade_date <= :end_date
+                AND s.close IS NOT NULL AND s.is_suspended = false
+              GROUP BY s.code
+              HAVING COUNT(*) >= 40
+            ),
+            latest AS (
+              SELECT DISTINCT ON (s.code) s.code, s.close
+              FROM fact_stock_daily s
+              JOIN universe u ON u.code = s.code
+              WHERE s.trade_date = :end_date
+                AND s.close IS NOT NULL AND s.is_suspended = false
+              ORDER BY s.code, s.trade_date DESC
+            )
+            SELECT
+              COUNT(*) FILTER (WHERE l.close > w.ma40) AS above,
+              COUNT(*) AS total
+            FROM latest l
+            JOIN window_avg w USING (code)
+        """).bindparams(bindparam("boards", expanding=True))
+        row = (await db.execute(t2108_stmt, {
+            "start_date": min(t2108_dates),
+            "end_date": resolved,
+            "status": STATUS_NORMAL,
+            "boards": list(POOL_BOARDS),
+        })).one()
+        t2108_above, t2108_total = row[0], row[1]
+
+    erp_history = list(reversed((await db.execute(
+        select(FactMarketDaily.erp)
+        .where(
+            FactMarketDaily.index_code == BENCHMARK_INDEX,
+            FactMarketDaily.erp.isnot(None),
+            FactMarketDaily.trade_date <= resolved,
+        )
+        .order_by(FactMarketDaily.trade_date.desc())
+        .limit(750)
+    )).scalars().all()))
+
+    market_dict = None
+    if market_row is not None:
+        market_dict = {
+            "above_ma30_ratio": market_row.above_ma30_ratio,
+            "new_high_60_ratio": market_row.new_high_60_ratio,
+            "adv_dec_ratio": market_row.adv_dec_ratio,
+            "erp": market_row.erp,
+            "cn_10y": market_row.cn_10y,
+            "bond_equity_gap": market_row.bond_equity_gap,
+        }
+    temperature_dict = None
+    if temperature_row is not None:
+        temperature_dict = {
+            "above_ma20_ratio": temperature_row.above_ma20_ratio,
+            "limit_up_count": temperature_row.limit_up_count,
+            "limit_down_count": temperature_row.limit_down_count,
+            "median_pct": temperature_row.median_pct,
+            "up_count": temperature_row.up_count,
+            "down_count": temperature_row.down_count,
+            "total_count": temperature_row.total_count,
+        }
+
+    payload = build_market_breadth(
+        resolved,
+        ma_counts=ma_counts,
+        breakout_counts=breakout_counts,
+        t2108_above=t2108_above,
+        t2108_total=t2108_total,
+        market_row=market_dict,
+        temperature_row=temperature_dict,
+        erp_history=erp_history,
+    )
+    payload["freshness"] = await get_freshness_items(
+        db, ["stock_daily", "stock_features", "market_factors", "market_temperature"]
+    )
     return payload
 
 

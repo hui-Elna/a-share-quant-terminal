@@ -1097,6 +1097,101 @@ upsert `fact_paper_portfolio`。`review` 追加：
 `definitions`（按 `sector_type` 返回板块或指数口径）与 `freshness`；
 **不返回历史序列**。当前交易日没有该标的快照时返回 404 `NOT_FOUND`，不回退到往期数据。
 
+### 9.9 RRG 相对轮动（P1）
+
+`GET /api/v1/market/rotation/rrg` 查询参数：`benchmark`（默认 `sh000300`，可选 `sh000985`）、
+`window=10..60`（默认 20）、`step=1..20`（默认 5，必须小于 `window`）、`tail=3..20`（默认 8）、
+`trade_date`（截止交易日，默认最新）。
+
+响应：
+
+```json
+{
+  "version": 1, "as_of": "2026-12-02",
+  "benchmark": "sh000300", "benchmark_name": "沪深300",
+  "window": 20, "step": 5, "tail": 8,
+  "series": [{
+    "code": "sz399673", "name": "创业板50",
+    "points": [{"date": "2026-12-02", "x": 100.63, "y": 101.64, "quadrant": "leading"}],
+    "latest": {"date": "2026-12-02", "x": 100.63, "y": 101.64,
+               "quadrant": "leading", "excess_20d": -2.57}
+  }],
+  "missing": [],
+  "readout": "风格上，……位于 Leading 象限；……位于 Lagging 象限。",
+  "caveats": ["……"], "disclaimer": "……",
+  "freshness": []
+}
+```
+
+口径：
+
+- `RS = close / benchmark_close`；`RSR = 100 + zscore(RS, window)`；
+  `ROC = RSR / RSR.shift(step) - 1`；`RSM = 100 + zscore(ROC, window)`；
+- 象限：`x>=100 & y>=100 → leading`；`x<100 & y>=100 → improving`；
+  `x<100 & y<100 → lagging`；`x>=100 & y<100 → weakening`；
+- 共同交易日不足或相对强弱无波动的指数进入 `missing`，不补值；
+- 只读 `market_indices`；口径版本固定 `RRG_VERSION=1`，不预测涨跌。
+
+### 9.10 市场宽度（P2）
+
+`GET /api/v1/market/breadth?trade_date=`
+
+```json
+{
+  "trade_date": "2026-12-02",
+  "above_ma20_ratio": 0.3952, "above_ma30_ratio": 0.348,
+  "above_ma60_ratio": 0.1792, "above_ma120_ratio": 0.1636,
+  "new_high_60_ratio": 0.08, "adv_dec_ratio": 1.28,
+  "up4": 589, "down4": 49, "ratio5": 7.9503, "ratio10": 1.13,
+  "t2108": 23.91, "limit_up": 45, "limit_down": 8, "median_pct": 0.42,
+  "up_count": 3100, "down_count": 1800, "total_count": 5000,
+  "erp": 4.6217, "erp_percentile_750d": 66.27,
+  "cn_10y": 1.55, "bond_equity_gap": 3.07,
+  "sample_size": 5222, "quality_warnings": [], "caveats": [], "freshness": []
+}
+```
+
+口径：
+
+- MA 宽度只统计当日有收盘价、有效均线且未停牌的股票；比例 0–1；
+- 4% 突破/跌破为固定阈值，`ratio5/ratio10` 为 5/10 日突破家数之和 ÷ 跌破家数之和，分母为 0 返回 `null`；
+- T2108 为收盘价高于 40 日均线的个股占比（%），样本 <100 返回 `null`；
+- ERP 分位窗口 750 个交易日，样本 <250 返回 `null`；
+- 缺失项一律 `null`，不补 0，并在 `quality_warnings` 中说明。
+
+### 9.11 板块四相位（P2）
+
+`GET /api/v1/market/rotation/sectors?window=20&trade_date=`
+
+```json
+{
+  "as_of": "2026-12-02", "window": 20,
+  "dispersion": 5.3, "pace": "结构化行情",
+  "phase_counts": {"强势延续": 9, "强势反转": 36, "弱势反弹": 36, "弱势延续": 9},
+  "median_first_half": 0.8, "median_second_half": -0.3,
+  "items": [{
+    "code": "THS_通信服务", "name": "通信服务",
+    "ret_5d": 2.1, "ret_20d": 8.4, "excess_20d": 5.1,
+    "first_half": 4.2, "second_half": 3.9, "phase": "强势延续",
+    "pe_percentile": 86, "pb_percentile": 78, "dv_percentile": 22,
+    "crowding_score": 72, "crowding_level": "偏热", "composite_score": 7.8
+  }],
+  "missing": [], "caveats": [], "disclaimer": "...",
+  "meta": {"benchmark": "sh000300", "benchmark_name": "沪深300",
+           "sector_type": "industry", "item_count": 90}
+}
+```
+
+口径：
+
+- 行业收益按板块指数收盘价计算；`excess_20d` 为相对沪深300 的同窗口超额；
+- 前/后半段收益以窗口中点切分，分别与横截面中位数比较，得到
+  强势延续 / 强势反转 / 弱势反弹 / 弱势延续；
+- 离散度 `dispersion` 为行业 20 日收益的横截面标准差：
+  `<3pp` 普涨普跌、`3–6pp` 结构化行情、`≥6pp` 快速轮动/剧烈分化；
+- 估值/拥挤度来自 `fact_sector_valuation_daily`，样本不足返回 `null`；
+- 只读本地板块日线与指数日线，不访问外部数据源。
+
 ---
 
 ## 10. V6–V10 追加接口索引
@@ -1107,7 +1202,9 @@ upsert `fact_paper_portfolio`。`review` 追加：
 |---|---|---|---|
 | GET | `/api/v1/market/overview?trade_date=` | 市场状态 + 配置建议 + 一周温度计（V7） | 公开 |
 | GET | `/api/v1/market/index-compare?trade_date=&window_days=` | 创业板50 / 红利低波50 风格轮动（V7） | 公开 |
-| GET | `/api/v1/market/bull-bear` | 6 宽基牛熊位置 × 估值（V7） | 公开 |
+| GET | `/api/v1/market/rotation/rrg?benchmark=&window=&step=&tail=` | 6 指数 vs 基准的 RRG 相对轮动（P1） | 公开 |
+| GET | `/api/v1/market/rotation/sectors?window=&trade_date=` | 行业板块四相位轮动（P2） | 公开 |
+| GET | `/api/v1/market/breadth?trade_date=` | 市场宽度：MA/4%突破/T2108/ERP（P2） | 公开 |
 | GET | `/api/v1/stocks/{code}/benchmark?benchmark=sh000300` | 个股与基准归一化序列（V7） | 公开 |
 | GET | `/api/v1/algo/fields` | 条件树字段、算子与 AND/OR 逻辑 | 公开 |
 | GET | `/api/v1/algo/health` | 本地选股引擎健康状态（不再依赖外部 CLI） | 公开 |

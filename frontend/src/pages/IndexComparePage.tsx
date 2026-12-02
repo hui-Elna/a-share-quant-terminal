@@ -20,7 +20,7 @@ import {
 } from 'recharts'
 import { ApiError } from '../api/client'
 import { useIndexCompare } from '../hooks/useIndexCompare'
-import BullBearValuation from '../components/BullBearValuation'
+import RotationCompass from '../components/rotation/RotationCompass'
 import PageHeader from '../components/PageHeader'
 import SectionHeader from '../components/SectionHeader'
 import {
@@ -429,8 +429,8 @@ export default function IndexComparePage() {
         </div>
       </section>
 
-      {/* ========== 05 牛熊位置 × 估值 ========== */}
-      <BullBearValuation />
+      {/* ========== 05 市场状态 × 指数估值 ========== */}
+      <RotationCompass />
     </motion.div>
   )
 }

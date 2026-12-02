@@ -333,20 +333,46 @@ R = 创业板50 收盘 / 红利低波50 收盘
 
 `build_index_compare` L135。
 
-### 8.4 牛熊估值（`broad_valuation.py`）
+### 8.4 RRG 相对轮动（`rrg.py`）
 
-[`engine/broad_valuation.py`](../../backend/app/engine/broad_valuation.py)
+[`engine/rrg.py`](../../backend/app/engine/rrg.py)
 
-固定 6 个宽基指数，四面板：
+```
+RS  = close / benchmark_close
+RSR = 100 + zscore(RS, window)
+ROC = RSR / RSR.shift(step) - 1
+RSM = 100 + zscore(ROC, window)
+```
 
-1. 2005 以来归一化走势（3 年/10 年/全周期）；
-2. 回撤 × 盈利收益率四象限（PE 为文件快照）；
-3. 1/3/6/12 月动量热力；
-4. 21 年回撤史 + ERP 当前值/分位（快照）。
+- 标的池：创业板50、红利低波50、创业板指、中证红利、中证500、科创50；基准默认沪深300；
+- 象限：`leading / improving / lagging / weakening`，以 100 为中枢；
+- 共同交易日不足或相对强弱无波动的指数进入 `missing`，不补值；
+- 口径版本固定 `RRG_VERSION=1`，只读本地 `market_indices`。
 
-硬约束：不得出现上证50、中证1000；PE 是当前 TTM 绝对值，不说成历史分位；不输出买卖建议。
+`compute_rrg` L81。
 
-`build_broad_valuation` L128。
+### 8.5 市场宽度（`market_breadth.py`）
+
+[`engine/market_breadth.py`](../../backend/app/engine/market_breadth.py)
+
+- MA 宽度：站上 MA20/MA60/MA120 的个股占比；
+- 4% 突破/跌破家数与 5/10 日比率；
+- T2108：收盘价高于 40 日均线的个股占比；
+- ERP：盈利收益率 − 10Y 国债，及近 750 个交易日分位；
+- 缺失值返回 `null`，不补 0；接口用 SQL 聚合，避免拉全量个股行。
+
+`build_market_breadth` L225。
+
+### 8.6 板块四相位（`sector_rotation.py`）
+
+[`engine/sector_rotation.py`](../../backend/app/engine/sector_rotation.py)
+
+- 行业 20 日收益与相对沪深300 超额；
+- 前/后半段收益按横截面中位数切分 → 强势延续 / 强势反转 / 弱势反弹 / 弱势延续；
+- 横截面离散度 σ：`<3pp` 普涨普跌、`3–6pp` 结构化、`≥6pp` 快速轮动；
+- 估值/拥挤度来自 `fact_sector_valuation_daily`；样本不足返回 `null`。
+
+`compute_sector_rotation` L117。
 
 ---
 
@@ -469,7 +495,9 @@ R = 创业板50 收盘 / 红利低波50 收盘
 | `signal_perf.py` | `recompute_signal_perf` / `ladder_snapshot` | 452 / 595 |
 | `consensus.py` | `build_consensus` | 100 |
 | `index_compare.py` | `build_index_compare` | 135 |
-| `broad_valuation.py` | `build_broad_valuation` | 128 |
+| `rrg.py` | `compute_rrg` | 81 |
+| `market_breadth.py` | `build_market_breadth` | 225 |
+| `sector_rotation.py` | `compute_sector_rotation` | 117 |
 | `backtest_view.py` | `build_backtest_extras` | 362 |
 | `paper.py` | `sync_paper_portfolio` / `get_paper_detail` | 288 / 703 |
 | `report_input.py` | `build_daily_report_input` | 301 |

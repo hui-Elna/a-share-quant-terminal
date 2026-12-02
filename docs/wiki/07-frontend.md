@@ -111,7 +111,7 @@ types/（后端契约 TS 类型）
 - 数据：`useIndexCompare` → `/market/index-compare`；
 - 顶部比值刻度 `RatioScale` + 三态仓位；
 - 比价走势（Recharts `ComposedChart`，含滚动分位参考线）；
-- `BullBearValuation` 组件：6 宽基四面板（走势/回撤×盈利收益率/动量热力/回撤史+ERP）；
+- `RotationCompass` 组件：市场状态条 + 市场宽度 + RRG 风格轮动 + 指数估值 + 板块四相位；
 - 所有数值由后端计算，前端不自行推算 R。
 
 ### 4.4 `AlgoCenter` — 选股中心
@@ -169,7 +169,7 @@ types/（后端契约 TS 类型）
 | 文件 | 对应后端 | 主要函数 |
 |---|---|---|
 | `api/client.ts` | 通用 | `request`、`buildUrl`、`buildQueryString`、`downloadCsv`、`extractList`、`extractListPage`、`ApiError` |
-| `api/market.ts` | `/market/*` | `fetchDashboard`、`fetchIndexSeries`、`fetchSectors`、`fetchSectorDetail`、`fetchMarketOverview`、`fetchIndexCompare`、`fetchBullBearValuation` |
+| `api/market.ts` | `/market/*` | `fetchDashboard`、`fetchIndexSeries`、`fetchSectors`、`fetchSectorDetail`、`fetchMarketOverview`、`fetchIndexCompare`、`fetchRrg`、`fetchBreadth`、`fetchSectorRotation` |
 | `api/algo.ts` | `/algo/*` | `fetchAlgoList`、`fetchAlgoResult`、`refreshAlgoResult`、`fetchAlgoRuns`、`fetchAlgoRunDetail`、`fetchLadder`、`fetchConsensus`、`downloadAlgoCsv` |
 | `api/backtest.ts` | `/backtest/*` | `runBacktest`、`fetchBacktestStatus/Result`、`fetchBacktestTrades`、`downloadBacktestCsv`、`createBacktestGrid`、`fetchBacktestGrid`、`retryBacktestGrid` |
 | `api/stock.ts` | `/stocks/*` | `fetchStock`、`fetchKline`、`searchStocks`、`fetchSparklineBatch`、`fetchBenchmark` |
@@ -231,7 +231,8 @@ types/（后端契约 TS 类型）
 | `SectorHeatmap` | 板块热力图 | 手写 squarified treemap；前 80 折叠“其他”；抽屉详情 |
 | `ScoreRanking` | 评分榜 | Top10 + sparkline |
 | `ThermometerCard` / `RegimeCard` / `AllocationCard` | 市场状态 | 温度档位、五态、三档配置 |
-| `BullBearValuation` | 牛熊估值 | 6 宽基四面板 |
+| `RotationCompass` / `RrgPanel` | 状态 × 轮动 | 市场状态条、RRG 四象限、指数估值表 |
+| `BreadthKpis` / `SectorRotationPanel` | 宽度与板块 | MA/4%突破/T2108/ERP、板块四相位 Top/Bottom |
 | `IndexCard` | 指数卡 | 多周期收益、sparkline、排名 |
 | `MarketOverview` | 市场概览 | 组合上述状态组件 |
 | `AIReport` / `Markdown` | AI 日报 | Markdown 渲染 |
@@ -276,7 +277,8 @@ types/（后端契约 TS 类型）
 | 文件 | 内容 |
 |---|---|
 | `common.ts` | `Freshness`、`PaginatedResponse`、`ApiErrorBody`、`ListPage` |
-| `market.ts` | `DashboardData`、`IndexQuote`、`SectorQuote`、`MarketOverview`、`IndexCompareResult`、`BroadValuation` |
+| `market.ts` | `DashboardData`、`IndexQuote`、`SectorQuote`、`MarketOverview`、`IndexCompareResult` |
+| `rotation.ts` | `RrgResponse`、`RrgSeries`、`RrgPoint`、`RrgQuadrant`、`BreadthResponse`、`SectorRotationResponse` |
 | `algo.ts` | `AlgoMeta`、`AlgoParams`、`AlgoResult`、`AlgoRun`、`ConsensusResponse`、`LadderResponse` |
 | `backtest.ts` | `BacktestOptions`、`BacktestResult`、`BacktestGrid*` |
 | `stock.ts` | `StockLatest`、`StockFeatures`、`KlinePoint` |

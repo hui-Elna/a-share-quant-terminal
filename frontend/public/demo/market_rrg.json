@@ -1,0 +1,424 @@
+{
+  "version": 1,
+  "as_of": "2025-09-08",
+  "benchmark": "sh000300",
+  "benchmark_name": "沪深300",
+  "window": 20,
+  "step": 5,
+  "tail": 8,
+  "series": [
+    {
+      "code": "sz399673",
+      "name": "创业板50",
+      "points": [
+        {
+          "date": "2025-09-01",
+          "x": 101.66,
+          "y": 100.01,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-02",
+          "x": 101.66,
+          "y": 99.49,
+          "quadrant": "weakening"
+        },
+        {
+          "date": "2025-09-03",
+          "x": 101.66,
+          "y": 100.47,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-04",
+          "x": 101.66,
+          "y": 101.27,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-05",
+          "x": 101.66,
+          "y": 100.06,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-06",
+          "x": 101.66,
+          "y": 100.39,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-07",
+          "x": 101.66,
+          "y": 98.96,
+          "quadrant": "weakening"
+        },
+        {
+          "date": "2025-09-08",
+          "x": 101.66,
+          "y": 99.35,
+          "quadrant": "weakening"
+        }
+      ],
+      "latest": {
+        "date": "2025-09-08",
+        "x": 101.66,
+        "y": 99.35,
+        "quadrant": "weakening",
+        "excess_20d": 2.93
+      }
+    },
+    {
+      "code": "H30269",
+      "name": "红利低波50",
+      "points": [
+        {
+          "date": "2025-09-01",
+          "x": 101.72,
+          "y": 101.37,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-02",
+          "x": 101.72,
+          "y": 101.4,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-03",
+          "x": 101.72,
+          "y": 101.42,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-04",
+          "x": 101.72,
+          "y": 101.42,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-05",
+          "x": 101.72,
+          "y": 101.44,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-06",
+          "x": 101.72,
+          "y": 101.44,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-07",
+          "x": 101.72,
+          "y": 101.37,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-08",
+          "x": 101.71,
+          "y": 101.4,
+          "quadrant": "leading"
+        }
+      ],
+      "latest": {
+        "date": "2025-09-08",
+        "x": 101.71,
+        "y": 101.4,
+        "quadrant": "leading",
+        "excess_20d": 2.03
+      }
+    },
+    {
+      "code": "sz399006",
+      "name": "创业板指",
+      "points": [
+        {
+          "date": "2025-09-01",
+          "x": 98.28,
+          "y": 98.6,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-02",
+          "x": 98.28,
+          "y": 98.6,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-03",
+          "x": 98.28,
+          "y": 98.61,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-04",
+          "x": 98.28,
+          "y": 98.59,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-05",
+          "x": 98.28,
+          "y": 98.56,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-06",
+          "x": 98.28,
+          "y": 98.56,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-07",
+          "x": 98.28,
+          "y": 98.5,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-08",
+          "x": 98.29,
+          "y": 98.58,
+          "quadrant": "lagging"
+        }
+      ],
+      "latest": {
+        "date": "2025-09-08",
+        "x": 98.29,
+        "y": 98.58,
+        "quadrant": "lagging",
+        "excess_20d": -1.52
+      }
+    },
+    {
+      "code": "sh000922",
+      "name": "中证红利",
+      "points": [
+        {
+          "date": "2025-09-01",
+          "x": 98.34,
+          "y": 97.88,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-02",
+          "x": 98.34,
+          "y": 99.28,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-03",
+          "x": 98.34,
+          "y": 101.36,
+          "quadrant": "improving"
+        },
+        {
+          "date": "2025-09-04",
+          "x": 98.34,
+          "y": 99.22,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-05",
+          "x": 98.34,
+          "y": 100.78,
+          "quadrant": "improving"
+        },
+        {
+          "date": "2025-09-06",
+          "x": 98.34,
+          "y": 100.01,
+          "quadrant": "improving"
+        },
+        {
+          "date": "2025-09-07",
+          "x": 98.34,
+          "y": 98.58,
+          "quadrant": "lagging"
+        },
+        {
+          "date": "2025-09-08",
+          "x": 98.34,
+          "y": 98.43,
+          "quadrant": "lagging"
+        }
+      ],
+      "latest": {
+        "date": "2025-09-08",
+        "x": 98.34,
+        "y": 98.43,
+        "quadrant": "lagging",
+        "excess_20d": -5.87
+      }
+    },
+    {
+      "code": "sh000905",
+      "name": "中证500",
+      "points": [
+        {
+          "date": "2025-09-01",
+          "x": 101.66,
+          "y": 100.34,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-02",
+          "x": 101.66,
+          "y": 100.34,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-03",
+          "x": 101.66,
+          "y": 100.06,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-04",
+          "x": 101.66,
+          "y": 101.26,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-05",
+          "x": 101.66,
+          "y": 99.78,
+          "quadrant": "weakening"
+        },
+        {
+          "date": "2025-09-06",
+          "x": 101.66,
+          "y": 101.08,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-07",
+          "x": 101.66,
+          "y": 97.34,
+          "quadrant": "weakening"
+        },
+        {
+          "date": "2025-09-08",
+          "x": 101.66,
+          "y": 99.43,
+          "quadrant": "weakening"
+        }
+      ],
+      "latest": {
+        "date": "2025-09-08",
+        "x": 101.66,
+        "y": 99.43,
+        "quadrant": "weakening",
+        "excess_20d": 1.81
+      }
+    },
+    {
+      "code": "sh000688",
+      "name": "科创50",
+      "points": [
+        {
+          "date": "2025-09-01",
+          "x": 101.79,
+          "y": 101.06,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-02",
+          "x": 101.79,
+          "y": 101.07,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-03",
+          "x": 101.79,
+          "y": 101.13,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-04",
+          "x": 101.78,
+          "y": 101.13,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-05",
+          "x": 101.78,
+          "y": 101.13,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-06",
+          "x": 101.78,
+          "y": 101.12,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-07",
+          "x": 101.77,
+          "y": 101.13,
+          "quadrant": "leading"
+        },
+        {
+          "date": "2025-09-08",
+          "x": 101.77,
+          "y": 101.13,
+          "quadrant": "leading"
+        }
+      ],
+      "latest": {
+        "date": "2025-09-08",
+        "x": 101.77,
+        "y": 101.13,
+        "quadrant": "leading",
+        "excess_20d": 0.16
+      }
+    }
+  ],
+  "missing": [],
+  "readout": "风格上，红利低波50、科创50 位于 Leading 象限；创业板指、中证红利 位于 Lagging 象限。",
+  "caveats": [
+    "RRG 是相对强弱与动量的二维投影，不预测涨跌，也不代表绝对收益。",
+    "RS-Ratio / RS-Momentum 以 100 为中枢；本接口固定 RRG_VERSION=1，不同实现口径不可混用。",
+    "共同交易日不足或相对强弱波动为 0 的指数不输出点位，不做补值。",
+    "只使用本地指数日线；指数代码与名称以 RRG_INDEX_MAP 为准。"
+  ],
+  "disclaimer": "RRG 只描述相对强弱与动量的位置，不构成投资建议，不预测涨跌。",
+  "meta": {
+    "index_names": {
+      "sz399673": "创业板50",
+      "H30269": "红利低波50",
+      "sz399006": "创业板指",
+      "sh000922": "中证红利",
+      "sh000905": "中证500",
+      "sh000688": "科创50"
+    },
+    "sources": {
+      "H30269": [
+        "demo"
+      ],
+      "sh000300": [
+        "demo"
+      ],
+      "sh000688": [
+        "demo"
+      ],
+      "sh000905": [
+        "demo"
+      ],
+      "sh000922": [
+        "demo"
+      ],
+      "sz399006": [
+        "demo"
+      ],
+      "sz399673": [
+        "demo"
+      ]
+    },
+    "price_range": {
+      "start": "2025-01-02",
+      "end": "2025-09-08"
+    }
+  },
+  "freshness": []
+}

@@ -64,7 +64,7 @@ cd backend && python -m alembic upgrade head && python -m alembic downgrade -1 &
 1. 新增 `backend/scripts/export_demo_snapshot.py`：
    - 复用 `pipeline_cli.py demo` 及 `features` / `scores` / `sector_scores` / `algos` 四个下游任务生成确定性演示库；
    - 调用现有 API 逻辑（非 HTTP，直接调 service/engine 函数）导出 JSON 到 `frontend/public/demo/`；
-   - 输出文件按接口拆分：`dashboard.json`、`overview.json`、`algo_list.json`、`algo_ladder.json`、`market_bull_bear.json`、`stock_<code>.json`；
+   - 输出文件按接口拆分：`dashboard.json`、`overview.json`、`algo_list.json`、`algo_ladder.json`、`stock_<code>.json`；
    - 每个文件写入 `generated_at` 与 `is_demo: true` 字段。
 2. 改造 `frontend/src/api/` 的请求封装：新增 `VITE_DEMO_MODE` 环境变量；为 1 时所有 GET 请求改为读取 `/demo/*.json`，POST 请求直接返回本地拒绝提示。React Query 配置保持原样，仅替换 fetch 层。
 3. 在 `frontend/src/components/` 新增 `DemoBanner.tsx`，在 `App.tsx` 顶部按 `VITE_DEMO_MODE` 渲染只读提示条。

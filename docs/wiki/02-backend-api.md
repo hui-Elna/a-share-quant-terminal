@@ -136,7 +136,7 @@ app = FastAPI(
 | 涨跌停 | 主板 10%、创业板/科创板 20%、北交所 30%；ST 主板 5% |
 | 指数 | `INDEX_MAP`（上证/深证/创业板/科创50/沪深300/中证500/中证1000/美股） |
 | 风格 | `STYLE_INDEX_MAP`：创业板50 `sz399673`、红利低波50 `H30269` |
-| 宽基 | `BROAD_INDEX_MAP` 固定 6 个；含 2026-11-13 的 PE/回撤快照 |
+| 宽基 | `BROAD_INDEX_MAP` 固定 6 个；采集与回补脚本共用 |
 | 市场状态 | 五态 `trend_up/repair_up/bottoming/pull_down/risk_off` + 阈值/迟滞参数 |
 | 温度 | 7 子项权重与五档 `冰点/清冷/平稳/温热/沸腾` |
 | 工具函数 | `exchange_of` / `board_of` / `limit_prices` / `is_pool_stock_code` / `is_st_name` |
@@ -235,7 +235,9 @@ api_router.include_router(compass.router)
 | GET | `/api/v1/market/temperature` | 市场温度计（可回看） |
 | GET | `/api/v1/market/overview` | 市场状态 + 配置建议 + 一周温度 |
 | GET | `/api/v1/market/index-compare` | 创业板50 / 红利低波50 风格轮动 |
-| GET | `/api/v1/market/bull-bear` | 6 宽基牛熊位置 × 估值 |
+| GET | `/api/v1/market/rotation/rrg` | 6 指数 vs 基准的 RRG 相对轮动 |
+| GET | `/api/v1/market/rotation/sectors` | 行业板块四相位轮动 |
+| GET | `/api/v1/market/breadth` | 市场宽度（MA/4%突破/T2108/ERP） |
 | GET | `/api/v1/market/sector/{sector_code}` | 板块详情（三面 + 龙头 + 成分） |
 
 #### 个股
@@ -336,7 +338,7 @@ api_router.include_router(compass.router)
 
 | 文件 | 行数 | 核心函数 | 说明 |
 |---|---:|---|---|
-| `market.py` | 974 | `get_dashboard`、`get_market_overview`、`get_index_compare`、`get_bull_bear_valuation`、`get_sector_detail` | 行情/板块/市场状态；大量私有查询函数 `_query_*` |
+| `market.py` | 1315 | `get_dashboard`、`get_market_overview`、`get_index_compare`、`get_rrg`、`get_sector_rotation`、`get_market_breadth`、`get_sector_detail` | 行情/板块/市场状态；大量私有查询函数 `_query_*` |
 | `algo.py` | 386 | `get_algo_list`、`get_algo_ladder`、`get_algo_consensus`、`get_algo_result`、`refresh_algo`、`export_algo_csv` | 选股中心 |
 | `backtest.py` | 738 | `create_backtest`、`create_backtest_grid`、`get_backtest`、`get_backtest_trades`、`export_backtest_csv`、OOS | 回测、矩阵与样本外 |
 | `stocks.py` | 377 | `search_stocks`、`get_sparkline_batch`、`get_stock_detail`、`get_kline`、`get_benchmark_series` | 个股 |

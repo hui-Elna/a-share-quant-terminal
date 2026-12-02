@@ -300,7 +300,7 @@ export function fetchCompassRules(): Promise<CompassRules> {
 export function fetchCompassCrowding(
   tradeDate?: string,
   query: {
-    sector_type?: 'all' | 'industry' | 'concept'
+    sector_type?: 'all' | 'industry' | 'concept' | 'index'
     sort?: string
     order?: 'asc' | 'desc'
     limit?: number

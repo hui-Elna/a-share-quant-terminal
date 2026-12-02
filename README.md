@@ -50,7 +50,7 @@
 | **指标与因子** | MA / RSI(Wilder) / MACD / BOLL / ATR / KDJ / 动量 / 波动 / 量比；价值、质量、动量、波动、流动性、情绪六维因子 |
 | **条件选股** | AND/OR 条件树，支持比较、区间、集合、排名分位、行业约束；参数进入计算、缓存键与 run 快照 |
 | **回测与验证** | T+1 开盘成交、佣金/印花税/滑点、涨跌停/停牌不可成交、后复权收益；参数矩阵与纸面组合复用同一引擎 |
-| **市场与板块** | 市场温度计（7 子项）、五态市场状态与配置建议、板块三面评分、风格轮动、6 宽基牛熊估值 |
+| **市场与板块** | 市场温度计（7 子项）、五态市场状态与配置建议、市场宽度（MA/4%突破/T2108/ERP）、板块三面评分、板块四相位、风格轮动、6 宽基估值/拥挤度、RRG 相对轮动 |
 | **仓位罗盘（V10）** | 风险预算与决策约束：预算 v2（温度/板块结构/拥挤/广度/把握度连续调节）、板块与指数拥挤度/估值、空仓建议、六张情景卡、T+1 开盘校验、纸面组合复盘、成分股广度、ETF 映射；不承诺收益 |
 | **服务与展示** | FastAPI + React；统一错误码、数据新鲜度徽标、任务监控、CSV 导出 |
 | **机器人推送** | 选股任务完成后自动推送当日各策略 TOP N 到企业微信群机器人；幂等去重、失败重试、dry-run 预览 |
@@ -443,7 +443,9 @@ docker compose exec backend python scripts/restore_drill.py --full
 | GET | `/api/v1/market/dashboard` | 盘后分析（指数/板块/两融/日报/新鲜度） |
 | GET | `/api/v1/market/overview` | 市场状态 + 配置建议 + 一周温度计 |
 | GET | `/api/v1/market/index-compare` | 创业板50 / 红利低波50 风格轮动 |
-| GET | `/api/v1/market/bull-bear` | 6 宽基牛熊位置 × 估值 |
+| GET | `/api/v1/market/rotation/rrg` | 6 指数 vs 沪深300 的 RRG 相对轮动 |
+| GET | `/api/v1/market/rotation/sectors` | 行业板块四相位轮动 |
+| GET | `/api/v1/market/breadth` | 市场宽度（MA/4%突破/T2108/ERP） |
 | GET | `/api/v1/stocks/{code}` | 个股快照 + 指标 + 因子 + 板块 |
 | GET | `/api/v1/algo/{code}` | 执行/读取策略结果（含 run 元信息） |
 | GET | `/api/v1/algo/ladder` | 策略天梯（5/10/20 日前瞻收益） |
