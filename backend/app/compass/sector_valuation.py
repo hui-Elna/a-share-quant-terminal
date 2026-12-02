@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -281,6 +281,28 @@ async def _load_members(
     return grouped
 
 
+async def market_amount_for(db: AsyncSession, trade_date: date) -> float | None:
+    """市场成交额：优先 ``fact_market_daily``，缺失时用当日个股成交额合计兜底。
+
+    ``sector_valuation`` 在 ``market_factors`` 之前执行，当日市场级成交额可能尚未落库；
+    个股成交额合计与市场成交额同口径（实测逐日完全一致），可在任务顺序未调整时保证
+    拥挤度成交占比可用。
+    """
+    value = _f((await db.execute(
+        select(FactMarketDaily.amount).where(
+            FactMarketDaily.trade_date == trade_date
+        )
+    )).scalar())
+    if value is not None and value > 0:
+        return value
+    total = (await db.execute(
+        select(func.sum(FactStockDaily.amount)).where(
+            FactStockDaily.trade_date == trade_date
+        )
+    )).scalar()
+    return _f(total)
+
+
 # ============================================================
 # 单日计算
 # ============================================================
@@ -301,9 +323,11 @@ async def compute_sector_valuation(
         }
 
     codes = [row.sector_code for row in sector_rows]
-    market_amount = _f((await db.execute(
-        select(FactMarketDaily.amount).where(FactMarketDaily.trade_date == trade_date)
-    )).scalar())
+    market_amount = await market_amount_for(db, trade_date)
+    if market_amount is None:
+        logger.warning(
+            "市场成交额缺失（含个股兜底）date=%s，成交占比与拥挤分将为空", trade_date
+        )
 
     members = await _load_members(db, trade_date, codes)
     stock_codes = sorted({code for values in members.values() for code in values})
@@ -608,5 +632,6 @@ __all__ = [
     "backfill_sector_valuation",
     "compute_sector_valuation",
     "effective_turnover",
+    "market_amount_for",
     "weighted_average",
 ]

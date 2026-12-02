@@ -2,14 +2,16 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+const API_TARGET = process.env.VITE_API_PROXY_TARGET || 'http://localhost:8000'
+
 const API_PROXY = {
   '/api': {
-    target: 'http://localhost:8000',
+    target: API_TARGET,
     changeOrigin: true,
   },
   // /health 不在 /api 前缀下；nginx 已单独反代，dev 也需保持一致
   '/health': {
-    target: 'http://localhost:8000',
+    target: API_TARGET,
     changeOrigin: true,
   },
 }

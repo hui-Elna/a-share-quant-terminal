@@ -7,11 +7,12 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy import delete, func, inspect, select
+from sqlalchemy import delete, func, inspect, select, update
 
 from app.compass.sector_valuation import (
     backfill_sector_valuation,
     compute_sector_valuation,
+    market_amount_for,
 )
 from app.db.models import (
     DimSectorMember, FactMarketDaily, FactSectorDaily,
@@ -107,6 +108,7 @@ async def _seed(db) -> None:
                 pe_ttm=pe,
                 pb=pe / 10.0,
                 dv_ttm=float(stock_index),
+                amount=1.0e8,
                 is_suspended=False,
                 src="test",
             ))
@@ -118,6 +120,7 @@ async def _seed(db) -> None:
                 pe_ttm=PE_B[stock_index],
                 pb=PE_B[stock_index] / 10.0,
                 dv_ttm=float(stock_index),
+                amount=1.0e8,
                 is_suspended=False,
                 src="test",
             ))
@@ -129,6 +132,7 @@ async def _seed(db) -> None:
                 pe_ttm=PE_C[stock_index],
                 pb=PE_C[stock_index] / 10.0,
                 dv_ttm=float(stock_index),
+                amount=1.0e8,
                 is_suspended=False,
                 src="test",
             ))
@@ -213,3 +217,35 @@ async def test_single_day_without_history_has_null_percentiles(db_session) -> No
     assert row.sentiment_percentile is None
     assert row.crowding_score is None
     assert row.crowding_level == "样本不足"
+
+
+async def test_market_amount_falls_back_to_stock_sum(db_session) -> None:
+    """当日市场级成交额尚未落库时，用个股成交额合计兜底，避免拥挤分整列变空。"""
+    await _require_table(db_session)
+    await _seed(db_session)
+    await db_session.execute(
+        delete(FactMarketDaily).where(FactMarketDaily.trade_date == LAST)
+    )
+    await db_session.execute(
+        update(FactSectorDaily)
+        .where(FactSectorDaily.trade_date == LAST)
+        .values(amount=None)
+    )
+    await db_session.flush()
+
+    # A 7 只 + B 6 只 + C 4 只，每只 1e8
+    assert await market_amount_for(db_session, LAST) == pytest.approx(1.7e9)
+
+    result = await compute_sector_valuation(LAST, db_session)
+    assert result["rows"] == 2
+    row = (await db_session.execute(
+        select(FactSectorValuationDaily).where(
+            FactSectorValuationDaily.trade_date == LAST,
+            FactSectorValuationDaily.sector_code == SECTOR_A,
+        )
+    )).scalar_one()
+    # A 当日 6 只有效成分 × 1e8 / 17 只合计
+    assert row.amount_share is not None
+    assert float(row.amount_share) == pytest.approx(6.0e8 / 1.7e9, abs=1e-6)
+    assert row.amount_share_percentile is not None
+    assert row.crowding_score is not None

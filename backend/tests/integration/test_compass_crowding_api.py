@@ -138,6 +138,8 @@ async def test_crowding_list_without_decision_card(db_session, monkeypatch) -> N
     assert result["summary"]["normal"] == 1
     assert result["summary"]["insufficient"] == 1
     assert result["summary"]["pe_coverage"] == pytest.approx(12 / 30)
+    assert result["summary"]["amount_share_coverage"] == pytest.approx(2 / 3)
+    assert result["summary"]["crowding_coverage"] == pytest.approx(2 / 3)
     assert result["quality_warnings"]
 
 

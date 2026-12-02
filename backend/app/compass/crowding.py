@@ -226,8 +226,11 @@ def _summary(rows: list[FactSectorValuationDaily]) -> dict:
     member_sum = sum(int(row.member_count or 0) for row in rows)
     pe_sum = sum(int(row.valid_pe_count or 0) for row in rows)
     pb_sum = sum(int(row.valid_pb_count or 0) for row in rows)
+    amount_count = sum(1 for row in rows if row.amount_share is not None)
+    scored_count = sum(1 for row in rows if row.crowding_score is not None)
+    total = len(rows)
     return {
-        "total": len(rows),
+        "total": total,
         "hot": counts.get("过热", 0),
         "warm": counts.get("偏热", 0),
         "normal": counts.get("正常", 0),
@@ -235,6 +238,8 @@ def _summary(rows: list[FactSectorValuationDaily]) -> dict:
         "insufficient": counts.get("样本不足", 0),
         "pe_coverage": (pe_sum / member_sum) if member_sum else None,
         "pb_coverage": (pb_sum / member_sum) if member_sum else None,
+        "amount_share_coverage": (amount_count / total) if total else None,
+        "crowding_coverage": (scored_count / total) if total else None,
     }
 
 
@@ -242,10 +247,16 @@ def _quality_warnings(summary: dict, stale: bool) -> list[str]:
     warnings: list[str] = []
     pe_coverage = summary.get("pe_coverage")
     pb_coverage = summary.get("pb_coverage")
+    amount_coverage = summary.get("amount_share_coverage")
+    crowding_coverage = summary.get("crowding_coverage")
     if pe_coverage is not None and pe_coverage < 0.5:
         warnings.append("PE 样本覆盖不足 50%，估值结论仅供参考")
     if pb_coverage is not None and pb_coverage < 0.5:
         warnings.append("PB 样本覆盖不足 50%，估值结论仅供参考")
+    if amount_coverage is not None and amount_coverage < 0.5:
+        warnings.append("成交占比覆盖不足 50%，拥挤分可能失真")
+    if crowding_coverage is not None and crowding_coverage < 0.5:
+        warnings.append("拥挤分覆盖不足 50%，请检查当日成交额与 20 日涨幅数据")
     if stale:
         warnings.append("板块/指数估值数据落后最新交易日，请检查 sector_valuation / index_crowding 任务")
     return warnings

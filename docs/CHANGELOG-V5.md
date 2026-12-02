@@ -6,6 +6,17 @@
 
 ---
 
+## 0. 修复：日更链路板块拥挤分再次为空（2026-12-02）
+
+| 变更 | 范围 |
+|---|---|
+| 根因：`sector_valuation` 在 `market_factors` 之前执行，当日 `fact_market_daily.amount` 尚未落库，`amount_share` 为空；叠加换手/情绪历史不足，拥挤分只剩 20 日涨幅 1 个可用项，53 个行业全部“样本不足” | `backend/app/pipeline.py` 顺序、`backend/app/compass/sector_valuation.py` |
+| 修复：新增 `market_amount_for`，优先读 `fact_market_daily.amount`，缺失时用当日个股成交额合计兜底（实测两者逐日完全一致）；`sector_valuation` 与 `index_crowding` 共用 | `backend/app/compass/sector_valuation.py`、`index_crowding.py` |
+| 校验：拥挤度列表 `summary` 新增 `amount_share_coverage`、`crowding_coverage`；低于 50% 自动输出 `quality_warnings`；市场成交额缺失时写告警日志 | `backend/app/compass/crowding.py`、`sector_valuation.py` |
+| 验证：触发完整每日数据链路（`pipeline_cli.py daily`，2026-12-02），`sector_valuation` 53 行、`index_crowding` 9 行全部成功；53 个行业 + 9 个指数全部有拥挤分，覆盖 1.0、样本不足 0；前端页面实测 62 个标的正常展示 | 全链路 |
+
+---
+
 ## 0. 修复：拥挤度仅展示当前交易日（2026-12-01）
 
 | 变更 | 范围 |

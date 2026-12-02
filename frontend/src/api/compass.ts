@@ -224,6 +224,8 @@ export interface CompassCrowdingSummary {
   insufficient: number
   pe_coverage: number | null
   pb_coverage: number | null
+  amount_share_coverage?: number | null
+  crowding_coverage?: number | null
 }
 
 export interface CompassCrowdingResponse {

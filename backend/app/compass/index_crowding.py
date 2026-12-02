@@ -31,6 +31,7 @@ from app.compass.sector_valuation import (
     _percentile_rank,
     aggregate_sector_valuation,
     effective_turnover,
+    market_amount_for,
     weighted_average,
 )
 from app.core import config
@@ -39,7 +40,6 @@ from app.core.logging import get_logger
 from app.db.models import (
     DimIndexMember,
     DimSectorMember,
-    FactMarketDaily,
     FactSectorValuationDaily,
     FactStockDaily,
     MarketIndex,
@@ -511,11 +511,7 @@ async def compute_index_crowding(
     stock_codes = sorted({code for values in members.values() for code in values})
     stocks = await _load_stock_metrics(db, trade_date, stock_codes)
     sentiments = await _load_member_sentiment(db, trade_date, stock_codes)
-    market_amount = _f((await db.execute(
-        select(FactMarketDaily.amount).where(
-            FactMarketDaily.trade_date == trade_date
-        )
-    )).scalar())
+    market_amount = await market_amount_for(db, trade_date)
     history = await _load_history(db, trade_date, list(current))
 
     candidates: list[dict] = []

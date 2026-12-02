@@ -1335,6 +1335,10 @@ npm run dev -- --mode demo --port 5180 --strictPort
 - 成交额/换手兜底：板块日线未提供 `amount`/`turnover_rate` 时，当日值改用 SCD2 成分股
   `amount` 合计与 `成交量×收盘价/流通市值` 按自由流通市值加权的换手，避免当前快照因源字段缺失
   而整列变空；分位窗口、权重与阈值不变。
+- 市场成交额兜底：`sector_valuation` 早于 `market_factors` 执行，若当日 `fact_market_daily.amount`
+  尚未落库，改用当日个股成交额合计；两者口径一致，避免日更链路把成交占比写成空。
+- 覆盖校验：列表 `summary` 返回 `amount_share_coverage`、`crowding_coverage`；低于 50% 时在
+  `quality_warnings` 中提示，便于在页面直接发现成交额/拥挤分异常。
 - 拥挤分：情绪分位 / 成交额占比分位 / 换手率分位 / 20 日涨幅分位，权重 0.30/0.30/0.20/0.20；
   可用项 <2 时为 `NULL`；估值不进入拥挤分。
 - 展示：中位 PE/PB/股息率、P25/P75、历史分位、横截面分位、亏损股占比、成交占比、

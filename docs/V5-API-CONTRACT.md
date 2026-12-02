@@ -1084,7 +1084,10 @@ upsert `fact_paper_portfolio`。`review` 追加：
 - 排序时 `null` 永远置底。估值由个股 `pe_ttm/pb/dv_ttm` 按 SCD2 当日有效成分聚合；
   PE/PB 只取正值，PE/PB 有效样本 <5 时估值为 `null`；历史分位窗口 250 日，样本 <60 为 `null`。
 - 板块日线 `amount`/`turnover_rate` 缺失时，当日成交额用 SCD2 成分股合计、换手用
-  `成交量×收盘价/流通市值` 按自由流通市值加权兜底；权重、分位与阈值不变。
+  `成交量×收盘价/流通市值` 按自由流通市值加权兜底；市场成交额优先 `fact_market_daily`，
+  缺失时用当日个股成交额合计；权重、分位与阈值不变。
+- `summary` 追加 `amount_share_coverage`、`crowding_coverage`（0–1）；任一低于 0.5 时
+  `quality_warnings` 会给出成交占比/拥挤分覆盖不足提示。
 - 拥挤分只由情绪分位/成交额占比分位/换手率分位/20 日涨幅分位按 0.30/0.30/0.20/0.20 加权；
   可用项 <2 时为 `null`；估值不进入拥挤分。
 - 指数行 `sector_type=index` 与板块共用同一张表与响应结构：成分股估值中位数、按自由流通市值加权的
